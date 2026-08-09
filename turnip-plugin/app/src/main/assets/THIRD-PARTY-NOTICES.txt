@@ -45,4 +45,4 @@ patches/mesa-26.1.6-gralloc-force-linear.diff, which adds diagnostics to
 u_gralloc_fallback and lets FD_GRALLOC_FORCE_LINEAR override the buffer
 modifier. Without it this driver presents a scrambled image on Adreno 8xx.
 
-Sources and patches: https://github.com/<user>/zalith-voxy  (patches/)
+Sources and patches: https://github.com/LXK-98/zalith-voxy  (patches/)

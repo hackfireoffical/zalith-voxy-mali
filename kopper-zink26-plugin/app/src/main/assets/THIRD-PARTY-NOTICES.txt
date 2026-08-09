@@ -48,4 +48,4 @@ the ZINK_MAX_SSBO_SIZE_MB cap. RUNPATH on the shipped libraries was set to
 $ORIGIN with patchelf. libhardware.so is a stub built from
 patches/hardware_stub.c, not Mesa code.
 
-Sources and patches: https://github.com/<user>/zalith-voxy  (patches/)
+Sources and patches: https://github.com/LXK-98/zalith-voxy  (patches/)

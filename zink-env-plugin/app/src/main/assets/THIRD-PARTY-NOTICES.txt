@@ -43,4 +43,4 @@ MODIFICATIONS
 
 None. This package contains no third-party binaries.
 
-Sources and patches: https://github.com/<user>/zalith-voxy  (patches/)
+Sources and patches: https://github.com/LXK-98/zalith-voxy  (patches/)
