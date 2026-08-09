@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Renderer plugin (Zalith/FCL v1 plugin API).
+
+        meta-data contract, from RendererPluginManager.parseApkPlugin():
+          zalithRendererPlugin = true
+          des       = display name in the renderer picker
+          renderer  = "<rendererId>:<glName>:<eglName>"
+          pojavEnv  = "KEY=VAL:KEY=VAL:..."   (':' separated)
+
+        Notes:
+          * glName is resolved as "<nativeLibraryDir>/<glName>";
+            a bare eglName is passed through as-is and dlopen'd by
+            libglxshim.so via POJAVEXEC_EGL, resolving through LD_LIBRARY_PATH.
+          * LIB_MESA_NAME is special-cased and gets the nativeLibraryDir prefix.
+          * rendererId is kept as opengles3_desktopgl_zink_kopper so that
+            egl_bridge.c:pojavInitOpenGL() performs the Kopper Zink setup
+            (load_vulkan + GALLIUM_DRIVER=zink).
+          * For v1 plugins the launcher SKIPS its own Mesa env block
+            (setRendererEnv returns early), so every variable the stack needs
+            must be listed here, including LIBGL_ES, which otherwise gets
+            mis-derived from the renderer id.
+    -->
+
+    <application
+        android:label="Kopper Zink (Mesa 25.0.7 fork)"
+        android:hasCode="false"
+        android:extractNativeLibs="true"
+        android:allowBackup="false">
+
+        <meta-data android:name="zalithRendererPlugin" android:value="true" />
+        <meta-data android:name="des" android:value="Kopper Zink (Mesa 25.0.7 fork)" />
+
+        <meta-data
+            android:name="renderer"
+            android:value="opengles3_desktopgl_zink_kopper:libglxshim.so:/libEGL_mesa.so" />
+
+        <meta-data
+            android:name="pojavEnv"
+            android:value="LIBGL_ES=3:MESA_LOADER_DRIVER_OVERRIDE=zink:LIB_MESA_NAME=libglxshim.so:MESA_GL_VERSION_OVERRIDE=4.6:MESA_GLSL_VERSION_OVERRIDE=460:allow_higher_compat_version=true:FD_GRALLOC_FORCE_LINEAR=1:ZINK_MAX_SSBO_SIZE_MB=128:ZINK_DEBUG=norp" />
+
+        <activity
+            android:name="android.app.Activity"
+            android:label="Kopper Zink (Mesa 25.0.7 fork)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

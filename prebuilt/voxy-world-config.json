@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "disabled": false,
+  "sectionStorageConfig": {
+    "TYPE": "Serializer",
+    "storage": {
+      "TYPE": "Memory"
+    }
+  }
+}

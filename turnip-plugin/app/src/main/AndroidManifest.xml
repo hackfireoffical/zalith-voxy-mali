@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Driver plugin for Zalith Launcher 2 (FCL-compatible plugin format).
+
+        Discovery, from PluginLoader.loadAllPlugins():
+          queryIntentActivities(Intent(ACTION_MAIN), GET_META_DATA)
+        then DriverPluginManager.parseApkPlugin() requires, on the *application*:
+          meta-data fclPlugin = true   (boolean)
+          meta-data driver    = <name> (string, shown in the driver picker)
+        and rejects anything with FLAG_SYSTEM set.
+
+        The MAIN activity below exists only so this package is enumerable; it
+        also makes the plugin visible in the launcher so users can confirm it is
+        installed. It points at the framework Activity class, so the APK carries
+        no code of its own (android:hasCode="false").
+
+        extractNativeLibs must stay true: the launcher's linker-namespace bypass
+        loads the driver by path out of nativeLibraryDir.
+    -->
+
+    <application
+        android:label="Turnip Driver (Mesa 26.1.6)"
+        android:hasCode="false"
+        android:extractNativeLibs="true"
+        android:allowBackup="false">
+
+        <meta-data
+            android:name="fclPlugin"
+            android:value="true" />
+
+        <!-- Shown in the launcher's driver picker. -->
+        <meta-data
+            android:name="driver"
+            android:value="Turnip (Mesa 26.1.6)" />
+
+        <activity
+            android:name="android.app.Activity"
+            android:label="Turnip Driver (Mesa 26.1.6)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

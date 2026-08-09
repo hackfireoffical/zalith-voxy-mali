@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.zalithvoxy.androidcompat.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ThreadUtilsMixin",
+    "VoxyClientInstanceMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

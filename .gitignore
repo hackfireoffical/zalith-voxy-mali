@@ -1,0 +1,44 @@
+# ---------------------------------------------------------------------------
+# External source trees.
+#
+# These are upstream checkouts, not part of this project — together about
+# 4.5 GB. Our changes to them live in patches/ instead, which is why they can
+# be excluded without losing anything. docs/building.md says where to get each.
+# ---------------------------------------------------------------------------
+/ZalithLauncher2/
+/mesa/
+/aamc-prebuilt/
+/libdrm-android/
+/tools/
+
+# ---------------------------------------------------------------------------
+# Native libraries.
+#
+# Build outputs of the Mesa builds and the RocksDB AAR — tens of megabytes of
+# binary that git is the wrong medium for. Build them (docs/building.md) or
+# take them from a release.
+# ---------------------------------------------------------------------------
+**/jniLibs/**/*.so
+
+# ---------------------------------------------------------------------------
+# Third-party redistributions and secrets: Voxy's jar is not ours to ship, and
+# keystores do not belong in version control even throwaway ones.
+# ---------------------------------------------------------------------------
+prebuilt/*.jar
+prebuilt/*.jks
+
+# Build outputs
+build/
+.gradle/
+.kotlin/
+*.apk
+*.aab
+local.properties
+
+# testloop.sh output: screenshots and pulled device logs
+loop-out/
+
+# Editor / OS
+.idea/
+*.iml
+.DS_Store

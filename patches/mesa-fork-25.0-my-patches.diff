@@ -1,0 +1,65 @@
+diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
+index bc0cc58d..afe0c25f 100644
+--- a/src/gallium/drivers/zink/zink_screen.c
++++ b/src/gallium/drivers/zink/zink_screen.c
+@@ -1151,6 +1151,31 @@ zink_init_screen_caps(struct zink_screen *screen)
+    caps->max_shader_buffer_size =
+       MIN2(get_smallest_buffer_heap(screen), screen->info.props.limits.maxStorageBufferRange);
+ 
++   /*
++    * Android: allow the reported SSBO limit to be capped.
++    *
++    * Mods size their allocations off GL_MAX_SHADER_STORAGE_BLOCK_SIZE. Voxy in
++    * particular computes its geometry buffer as
++    *   min(nextPow2(ssboMax) << 1, 4GiB) - 1024
++    * so a 2GiB report makes it request a ~4GiB buffer in a single
++    * glNamedBufferStorage, which no mobile GPU can satisfy (GL_OUT_OF_MEMORY).
++    * ZINK_MAX_SSBO_SIZE_MB lets the launcher pick a sane mobile value.
++    */
++   {
++      const char *cap_mb = getenv("ZINK_MAX_SSBO_SIZE_MB");
++      if (cap_mb && *cap_mb) {
++         unsigned long mb = strtoul(cap_mb, NULL, 10);
++         if (mb) {
++            uint64_t capped = (uint64_t)mb * 1024u * 1024u;
++            if (capped < caps->max_shader_buffer_size) {
++               mesa_logi("ZINK: capping max SSBO size to %lu MB (was %u)", mb,
++                         (unsigned)caps->max_shader_buffer_size);
++               caps->max_shader_buffer_size = capped;
++            }
++         }
++      }
++   }
++
+    caps->fs_coord_origin_upper_left = true;
+    caps->fs_coord_pixel_center_half_integer = true;
+ 
+@@ -3308,7 +3333,27 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+ 
+    u_trace_state_init();
+ 
+-   screen->loader_lib = util_dl_open(VK_LIBNAME);
++   /*
++    * PojavLauncher/Zalith: the launcher loads Turnip through a linker-namespace
++    * bypass and passes the loader handle as a hex pointer in VULKAN_PTR. This
++    * hack exists on the fork's 23.0 branch but not on 25.0; without it zink
++    * dlopens the system loader and binds the vendor's proprietary driver.
++    */
++   {
++      const char *vulkan_ptr = getenv("VULKAN_PTR");
++      if (vulkan_ptr && *vulkan_ptr) {
++         uintptr_t handle = (uintptr_t)strtoull(vulkan_ptr, NULL, 16);
++         if (handle) {
++            mesa_logi("ZINK: VULKAN_PTR = 0x%s", vulkan_ptr);
++            screen->loader_lib = (struct util_dl_library *)handle;
++         }
++      } else {
++         mesa_logi("ZINK: VULKAN_PTR not set, using system VK");
++      }
++   }
++
++   if (!screen->loader_lib)
++      screen->loader_lib = util_dl_open(VK_LIBNAME);
+    if (!screen->loader_lib) {
+       if (!screen->driver_name_is_inferred)
+          mesa_loge("ZINK: failed to load "VK_LIBNAME);

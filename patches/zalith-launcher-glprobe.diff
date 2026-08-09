@@ -1,0 +1,2432 @@
+diff --git a/ZalithLauncher/build.gradle.kts b/ZalithLauncher/build.gradle.kts
+index 99b3dd7..145fa3c 100644
+--- a/ZalithLauncher/build.gradle.kts
++++ b/ZalithLauncher/build.gradle.kts
+@@ -52,7 +52,7 @@ android {
+             keyPassword = getKeyFromLocal("KEY_PASSWORD", ".key_password.txt")
+         }
+         create("debugBuild") {
+-            storeFile = file("zalith_launcher_debug.jks")
++            storeFile = file(project.findProperty("debug_keystore_path") as? String ?: "zalith_launcher_debug.jks")
+             storePassword = defaultStorePassword
+             keyAlias = "movtery_zalith_debug"
+             keyPassword = defaultKeyPassword
+@@ -67,6 +67,9 @@ android {
+         versionCode = launcherVersionCode
+         versionName = launcherVersionName
+         manifestPlaceholders["launcher_name"] = launcherAPPName
++        //androidTest 依赖早已声明，但此前没有配置对应的 Runner，
++        //导致设备侧测试（如桌面 GL 探测）无法运行
++        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+ 
+     buildTypes {
+diff --git a/ZalithLauncher/src/androidTest/java/com/movtery/zalithlauncher/utils/device/GLProbeDeviceTest.kt b/ZalithLauncher/src/androidTest/java/com/movtery/zalithlauncher/utils/device/GLProbeDeviceTest.kt
+new file mode 100644
+index 0000000..ae1cc4d
+--- /dev/null
++++ b/ZalithLauncher/src/androidTest/java/com/movtery/zalithlauncher/utils/device/GLProbeDeviceTest.kt
+@@ -0,0 +1,237 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++package com.movtery.zalithlauncher.utils.device
++
++import android.os.Build
++import android.util.Log
++import com.movtery.zalithlauncher.game.plugin.PluginLoader
++import com.movtery.zalithlauncher.game.plugin.driver.DriverPluginManager
++import androidx.test.ext.junit.runners.AndroidJUnit4
++import androidx.test.platform.app.InstrumentationRegistry
++import org.junit.Test
++import org.junit.runner.RunWith
++import java.io.File
++
++/**
++ * 设备侧的桌面 GL 探测。
++ *
++ * 这不是通过/失败意义上的“测试”，而是一次**数据采集**：
++ * 它在真实的应用进程中运行探测器（因此 `nativeLibraryDir` 与实际启动游戏时一致），
++ * 并把完整的 JSON 报告打到 logcat 与 instrumentation 输出中。
++ *
++ * 探测结果如何，取决于设备本身，因此这里**不对能力做断言**——
++ * 一台 Mali 设备得到 `supported: false` 是正确结果，而不是测试失败。
++ * 只有探测器自身出错（返回 null、输出无法解析）才判定为失败。
++ *
++ * 运行：
++ * ```
++ * ./gradlew :ZalithLauncher:connectedDebugAndroidTest \
++ *     -Pandroid.testInstrumentationRunnerArguments.class=\
++ * com.movtery.zalithlauncher.utils.device.GLProbeDeviceTest
++ * ```
++ * 然后从 logcat 中取出 `GLProbeDevice` 标签的输出。
++ */
++@RunWith(AndroidJUnit4::class)
++class GLProbeDeviceTest {
++
++    private val tag = "GLProbeDevice"
++
++    /** logcat 单条消息有长度上限，长报告需要分块打印 */
++    private fun logChunked(label: String, text: String) {
++        Log.i(tag, "===== BEGIN $label =====")
++        text.chunked(3000).forEach { Log.i(tag, it) }
++        Log.i(tag, "===== END $label =====")
++    }
++
++    private fun deviceHeader(): String = buildString {
++        appendLine("device.manufacturer = ${Build.MANUFACTURER}")
++        appendLine("device.model        = ${Build.MODEL}")
++        appendLine("device.device       = ${Build.DEVICE}")
++        appendLine("device.board        = ${Build.BOARD}")
++        appendLine("device.hardware     = ${Build.HARDWARE}")
++        //SOC_* 是 API 31 才加入的，而 minSdk 为 26
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
++            appendLine("device.soc          = ${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}")
++        }
++        appendLine("android.release     = ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
++        appendLine("abis                = ${Build.SUPPORTED_ABIS.joinToString()}")
++    }
++
++    @Test
++    fun captureDesktopGLReport() {
++        val context = InstrumentationRegistry.getInstrumentation().targetContext
++        val nativeDir = context.applicationInfo.nativeLibraryDir
++
++        logChunked("DEVICE", deviceHeader())
++        Log.i(tag, "nativeLibraryDir = $nativeDir")
++
++        // 探测器会 dlopen 这两个库，先确认它们确实被打进了 APK
++        listOf(DEFAULT_PROBE_MESA_LIB, "libvulkan_freedreno.so", "liblinkerhook.so", "libgl_probe.so")
++            .forEach { name ->
++                val f = File(nativeDir, name)
++                Log.i(tag, "lib $name: exists=${f.exists()} size=${if (f.exists()) f.length() else -1}")
++            }
++
++        // 每次探测都用全新的临时目录：linker 命名空间绕过会在其中放置私有的 libvulkan.so
++        var failures = 0
++
++        //每个 Vulkan 驱动各跑一次，便于直接对比
++        val drivers: List<Pair<String, String?>> = listOf(
++            "bundled Turnip (Mesa 23.x)" to null,
++            "Turnip Mesa 26.1.6" to "libvulkan_freedreno_v26.so",
++        )
++
++        for ((driverLabel, driverLib) in drivers) {
++            val label = driverLabel
++            val slug = driverLib?.removeSuffix(".so") ?: "bundled"
++            val cacheDir = File(context.cacheDir, "glprobe-$slug")
++                .apply { deleteRecursively(); mkdirs() }
++
++            if (driverLib != null && !File(nativeDir, driverLib).exists()) {
++                Log.w(tag, "Skipping $label: $driverLib is not packaged in this build")
++                continue
++            }
++
++            Log.i(tag, "Running probe: $label (driverLib=${driverLib ?: "default"})")
++            val raw = GLProbe.probeRaw(
++                driverDir = nativeDir,
++                nativeDir = nativeDir,
++                cacheDir = cacheDir.absolutePath,
++                driverLibName = driverLib,
++                applyVersionOverride = false,
++                runDrawTest = true,
++            )
++
++            if (raw == null) {
++                Log.e(tag, "Probe returned null for: $label")
++                failures++
++                continue
++            }
++
++            logChunked("REPORT $label", raw)
++
++            val report = GLProbe.parseReport(raw)
++            if (report == null) {
++                Log.e(tag, "Report could not be parsed for: $label")
++                failures++
++                continue
++            }
++
++            logChunked(
++                "SUMMARY $label",
++                buildString {
++                    appendLine("probeStatus     = ${report.probeStatus}")
++                    appendLine("error           = ${report.error}")
++                    appendLine("vulkan.source   = ${report.vulkan.source} (turnipLoaded=${report.vulkan.turnipLoaded})")
++                    appendLine("representative  = ${report.isRepresentative}")
++                    appendLine("turnipFailure   = ${report.vulkan.turnipFailure ?: "-"}")
++                    appendLine("vkDevice        = ${report.vulkanDevice.name} usable=${report.vulkanDevice.usable} api=${report.vulkanDevice.apiVersion} count=${report.vulkanDevice.deviceCount}")
++                    appendLine("vkFailure       = ${report.vulkanDevice.failure ?: "-"}")
++                    appendLine("GL_VENDOR       = ${report.strings.vendor}")
++                    appendLine("GL_RENDERER     = ${report.strings.renderer}")
++                    appendLine("GL_VERSION      = ${report.strings.version}")
++                    appendLine("GLSL            = ${report.strings.glslVersion}")
++                    appendLine("context asked   = ${report.context.requestedMajor}.${report.context.requestedMinor}")
++                    appendLine("extensions      = ${report.extensions.totalCount}")
++                    appendLine("missing required= ${report.missingRequiredExtensions}")
++                    appendLine("vs460 compiled  = ${report.shaders.vertex460DrawId.compiled} ${report.shaders.vertex460DrawId.log ?: ""}")
++                    appendLine("cs430 compiled  = ${report.shaders.compute430Indirect.compiled} ${report.shaders.compute430Indirect.log ?: ""}")
++                    appendLine("drawTest        = run=${report.drawTest.run} passed=${report.drawTest.passed} ${report.drawTest.detail ?: ""}")
++                    appendLine("VOXY SUPPORTED  = ${report.voxy.supported}")
++                }
++            )
++
++            cacheDir.deleteRecursively()
++        }
++
++        // 只有探测器本身坏掉才算失败；设备不支持 Voxy 是合法结果
++        if (failures > 0) {
++            throw AssertionError("$failures probe run(s) failed to produce a parseable report; see logcat tag '$tag'")
++        }
++    }
++
++    /**
++     * 走**生产路径**验证驱动插件：
++     * 通过 [PluginLoader] 真正地发现已安装的驱动插件 APK，
++     * 使用它上报的 `path`（即 `DRIVER_PATH`）与默认库名进行探测。
++     *
++     * 未安装任何驱动插件时跳过，不判定为失败。
++     */
++    @Test
++    fun captureDriverPluginReport() {
++        val context = InstrumentationRegistry.getInstrumentation().targetContext
++
++        PluginLoader.loadAllPlugins(context, force = true)
++        val drivers = DriverPluginManager.getDriverList()
++
++        logChunked(
++            "DRIVER PLUGINS",
++            buildString {
++                appendLine("discovered ${drivers.size} driver(s):")
++                drivers.forEach { d ->
++                    appendLine("  id=${d.id} name=${d.name} isLauncher=${d.isLauncher}")
++                    appendLine("      path=${d.path}")
++                }
++            }
++        )
++
++        val plugin = drivers.firstOrNull { !it.isLauncher }
++        if (plugin == null) {
++            Log.w(tag, "No external driver plugin installed; skipping")
++            return
++        }
++
++        val cacheDir = File(context.cacheDir, "glprobe-plugin")
++            .apply { deleteRecursively(); mkdirs() }
++
++        Log.i(tag, "Probing via driver plugin: ${plugin.name} (${plugin.id})")
++        val raw = GLProbe.probeRaw(
++            //插件上报的 path 就是启动器实际使用的 DRIVER_PATH
++            driverDir = plugin.path,
++            nativeDir = context.applicationInfo.nativeLibraryDir,
++            cacheDir = cacheDir.absolutePath,
++            //插件内的驱动使用标准库名
++            driverLibName = null,
++            applyVersionOverride = false,
++            runDrawTest = true,
++        ) ?: throw AssertionError("probe returned null for driver plugin ${plugin.id}")
++
++        logChunked("REPORT via plugin ${plugin.name}", raw)
++
++        val report = GLProbe.parseReport(raw)
++            ?: throw AssertionError("could not parse report for driver plugin ${plugin.id}")
++
++        logChunked(
++            "SUMMARY via plugin ${plugin.name}",
++            buildString {
++                appendLine("driver plugin   = ${plugin.name} (${plugin.id})")
++                appendLine("probeStatus     = ${report.probeStatus}")
++                appendLine("vulkan.source   = ${report.vulkan.source}")
++                appendLine("representative  = ${report.isRepresentative}")
++                appendLine("vkDevice        = ${report.vulkanDevice.name} api=${report.vulkanDevice.apiVersion}")
++                appendLine("GL_VERSION      = ${report.strings.version}")
++                appendLine("missing required= ${report.missingRequiredExtensions}")
++                appendLine("drawTest        = passed=${report.drawTest.passed}")
++                appendLine("VOXY SUPPORTED  = ${report.voxy.supported}")
++            }
++        )
++
++        cacheDir.deleteRecursively()
++    }
++}
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
+new file mode 100644
+index 0000000..bf7b438
+--- /dev/null
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
+@@ -0,0 +1,348 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++package com.movtery.zalithlauncher.utils.device
++
++import androidx.annotation.Keep
++import com.movtery.zalithlauncher.utils.logging.Logger
++import kotlinx.serialization.SerialName
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.Json
++
++private const val TAG = "GLProbe"
++
++/**
++ * 探测报告专用的 Json 实例。
++ *
++ * 这里刻意不复用 [com.movtery.zalithlauncher.path.GLOBAL_JSON]：该属性与
++ * `GLOBAL_CLIENT` 定义在同一文件中，读取它会连带初始化 HTTP 客户端，
++ * 使得纯 JVM 单元测试无法解析报告。
++ */
++private val PROBE_JSON = Json {
++    ignoreUnknownKeys = true
++    coerceInputValues = true
++}
++
++/**
++ * 解析探测器输出的 JSON，解析失败时抛出异常。
++ *
++ * 不做任何日志记录，以便在没有 Android 环境的单元测试中直接调用。
++ */
++internal fun decodeGLProbeReport(raw: String): GLProbeReport =
++    PROBE_JSON.decodeFromString<GLProbeReport>(raw)
++
++/**
++ * 默认使用的 Mesa 库，随启动器打包（Mesa 23.0.4）
++ */
++const val DEFAULT_PROBE_MESA_LIB = "libOSMesa_8.so"
++
++/** 本地探测器输出的 JSON 结构版本，与 gl_probe.c 的 ZL_GLPROBE_SCHEMA_VERSION 对应 */
++const val GL_PROBE_SCHEMA_VERSION = 3
++
++/**
++ * 桌面 OpenGL 探测报告
++ *
++ * 完整字段说明见 `docs/desktopgl/GLPROBE_SCHEMA.md`
++ */
++@Keep
++@Serializable
++data class GLProbeReport(
++    @SerialName("schemaVersion") val schemaVersion: Int = 0,
++    @SerialName("probeStatus") val probeStatus: String = "error",
++    @SerialName("error") val error: String? = null,
++    @SerialName("vulkan") val vulkan: Vulkan = Vulkan(),
++    @SerialName("vulkanDevice") val vulkanDevice: VulkanDevice = VulkanDevice(),
++    @SerialName("versionOverrideApplied") val versionOverrideApplied: Boolean = false,
++    @SerialName("context") val context: Context = Context(),
++    @SerialName("strings") val strings: Strings = Strings(),
++    @SerialName("versionParsed") val versionParsed: VersionParsed = VersionParsed(),
++    @SerialName("extensions") val extensions: Extensions = Extensions(),
++    @SerialName("procs") val procs: Map<String, Boolean> = emptyMap(),
++    @SerialName("limits") val limits: Limits = Limits(),
++    @SerialName("shaders") val shaders: Shaders = Shaders(),
++    @SerialName("drawTest") val drawTest: DrawTest = DrawTest(),
++    @SerialName("voxy") val voxy: Voxy = Voxy(),
++) {
++    /**
++     * Zink 所使用的 Vulkan 加载器来源
++     *
++     * [source] 为 `system` 时，探测跑在系统自带的 Vulkan 驱动上，
++     * 而非启动器实际使用的 Turnip —— 此时报告仍然有效，
++     * 但**不能**代表真实启动游戏时的配置。
++     */
++    @Keep @Serializable
++    data class Vulkan(
++        @SerialName("turnipRequested") val turnipRequested: Boolean = false,
++        @SerialName("turnipLoaded") val turnipLoaded: Boolean = false,
++        /** `turnip` | `system` | `none` */
++        @SerialName("source") val source: String = "none",
++        /** Turnip 加载成功但无可用设备时的原因，否则为 null */
++        @SerialName("turnipFailure") val turnipFailure: String? = null,
++    )
++
++    /**
++     * Zink 之下的 Vulkan 设备信息
++     *
++     * [usable] 为 false 表示驱动没有暴露任何可用设备 —— 此时探测会主动停止，
++     * 因为继续初始化 Zink 会直接导致进程崩溃。
++     */
++    @Keep @Serializable
++    data class VulkanDevice(
++        @SerialName("usable") val usable: Boolean = false,
++        @SerialName("deviceCount") val deviceCount: Int = 0,
++        @SerialName("name") val name: String? = null,
++        @SerialName("apiVersion") val apiVersion: String? = null,
++        @SerialName("driverVersion") val driverVersion: Long = 0,
++        @SerialName("vendorID") val vendorID: Long = 0,
++        @SerialName("deviceID") val deviceID: Long = 0,
++        @SerialName("failure") val failure: String? = null,
++    )
++
++    @Keep @Serializable
++    data class Context(
++        @SerialName("requestedMajor") val requestedMajor: Int = 0,
++        @SerialName("requestedMinor") val requestedMinor: Int = 0,
++        @SerialName("coreProfileRequested") val coreProfileRequested: Boolean = false,
++    )
++
++    @Keep @Serializable
++    data class Strings(
++        @SerialName("vendor") val vendor: String? = null,
++        @SerialName("renderer") val renderer: String? = null,
++        @SerialName("version") val version: String? = null,
++        @SerialName("glslVersion") val glslVersion: String? = null,
++    )
++
++    @Keep @Serializable
++    data class VersionParsed(
++        @SerialName("major") val major: Int = 0,
++        @SerialName("minor") val minor: Int = 0,
++    )
++
++    @Keep @Serializable
++    data class Extensions(
++        @SerialName("required") val required: Map<String, Boolean> = emptyMap(),
++        @SerialName("optional") val optional: Map<String, Boolean> = emptyMap(),
++        @SerialName("totalCount") val totalCount: Int = 0,
++    )
++
++    @Keep @Serializable
++    data class Limits(
++        @SerialName("maxShaderStorageBlockSize") val maxShaderStorageBlockSize: Long = 0,
++        @SerialName("shaderStorageBufferOffsetAlignment") val shaderStorageBufferOffsetAlignment: Int = 0,
++        @SerialName("maxComputeWorkGroupInvocations") val maxComputeWorkGroupInvocations: Int = 0,
++        @SerialName("maxComputeShaderStorageBlocks") val maxComputeShaderStorageBlocks: Int = 0,
++        @SerialName("maxComputeWorkGroupCount") val maxComputeWorkGroupCount: List<Int> = emptyList(),
++        @SerialName("maxComputeWorkGroupSize") val maxComputeWorkGroupSize: List<Int> = emptyList(),
++    )
++
++    @Keep @Serializable
++    data class ShaderResult(
++        @SerialName("compiled") val compiled: Boolean = false,
++        @SerialName("log") val log: String? = null,
++    )
++
++    @Keep @Serializable
++    data class Shaders(
++        @SerialName("vertex460DrawId") val vertex460DrawId: ShaderResult = ShaderResult(),
++        @SerialName("compute430Indirect") val compute430Indirect: ShaderResult = ShaderResult(),
++    )
++
++    @Keep @Serializable
++    data class DrawTest(
++        @SerialName("run") val run: Boolean = false,
++        @SerialName("passed") val passed: Boolean = false,
++        @SerialName("detail") val detail: String? = null,
++    )
++
++    /**
++     * 对应 Voxy 的 `VoxyClient.systemSupported` 判定
++     */
++    @Keep @Serializable
++    data class Voxy(
++        @SerialName("compute") val compute: Boolean = false,
++        @SerialName("indirectParameters") val indirectParameters: Boolean = false,
++        @SerialName("allRequiredExtensions") val allRequiredExtensions: Boolean = false,
++        @SerialName("depthSamplerSelfTestApplies") val depthSamplerSelfTestApplies: Boolean = false,
++        @SerialName("supported") val supported: Boolean = false,
++    )
++
++    /** 探测是否成功建立了 OpenGL 上下文 */
++    val hasContext: Boolean
++        get() = probeStatus == "ok"
++
++    /**
++     * 本次探测是否跑在启动器实际使用的配置上（Zink + Turnip）。
++     * 为 `false` 时，结论不能代表真实启动游戏时的表现，UI 需要明确提示。
++     */
++    val isRepresentative: Boolean
++        get() = vulkan.source == "turnip"
++
++    /** 缺失的必要扩展 */
++    val missingRequiredExtensions: List<String>
++        get() = extensions.required.filterValues { !it }.keys.toList()
++
++    /**
++     * 报告是否由本启动器已知的结构版本产生。
++     * 版本不匹配时 UI 应提示用户更新，而不是展示可能错位的字段。
++     */
++    val isSchemaCompatible: Boolean
++        get() = schemaVersion == GL_PROBE_SCHEMA_VERSION
++}
++
++@Keep
++fun interface GLProbeLogCallback {
++    fun log(level: String, message: String)
++}
++
++/**
++ * 桌面 OpenGL 能力探测器
++ *
++ * 通过 Mesa/Zink + Turnip 建立一个离屏的桌面 GL 核心上下文，
++ * 检查该设备能否运行 Voxy。
++ *
++ * **注意**：本探测会创建真实的 GL 上下文并编译着色器，
++ * 相比 [VulkanChecker] 更容易触发驱动崩溃。
++ * 调用方应在独立进程中运行（见 `docs/desktopgl/`）。
++ */
++@Keep
++object GLProbe {
++    private var libraryLoaded: Boolean = false
++
++    init {
++        try {
++            System.loadLibrary("gl_probe")
++            libraryLoaded = true
++            nativeSetLogCallback { level, msg ->
++                when (level) {
++                    "INFO" -> Logger.info(TAG, msg)
++                    "WARN" -> Logger.warning(TAG, msg)
++                    "ERROR" -> Logger.error(TAG, msg)
++                    else -> Logger.debug(TAG, msg)
++                }
++            }
++        } catch (e: UnsatisfiedLinkError) {
++            Logger.error(TAG, "Failed to load gl_probe library", e)
++        }
++    }
++
++    /**
++     * 执行一次桌面 GL 探测
++     *
++     * @param driverDir             Vulkan 驱动**目录**，对应环境变量 `DRIVER_PATH`
++     *                              （内置 Turnip 即应用自身的 nativeLibraryDir，
++     *                              驱动插件则为插件的 nativeLibraryDir）。
++     *                              为 null 时回落到 [nativeDir]
++     * @param nativeDir             应用的 native 库目录，Mesa 从此处加载
++     * @param cacheDir              可写的临时目录，供链接器命名空间绕过使用
++     * @param driverLibName         驱动**库名**，null 表示使用默认的 `libvulkan_freedreno.so`。
++     *                              注意目录与库名是两个不同的参数，传错会导致
++     *                              `linker_ns_dlopen` 去 dlopen 一个目录并静默失败
++     * @param mesaLibName           Mesa 库名或绝对路径
++     * @param applyVersionOverride  是否设置 `MESA_GL_VERSION_OVERRIDE=4.6`。
++     *                              默认关闭：启动器在实际启动游戏时会无条件设置它，
++     *                              那会让报告中的版本号失去参考价值。
++     *                              仅在需要复现游戏内环境时开启。
++     * @param runDrawTest           是否执行端到端的 MDIC 绘制测试（Voxy 的实际绘制路径）
++     *
++     * @return 解析后的报告；本地库缺失或输出无法解析时返回 `null`
++     */
++    fun probe(
++        driverDir: String?,
++        nativeDir: String?,
++        cacheDir: String?,
++        driverLibName: String? = null,
++        mesaLibName: String = DEFAULT_PROBE_MESA_LIB,
++        applyVersionOverride: Boolean = false,
++        runDrawTest: Boolean = true,
++    ): GLProbeReport? {
++        val raw = probeRaw(
++            driverDir, nativeDir, cacheDir, driverLibName, mesaLibName, applyVersionOverride, runDrawTest
++        ) ?: return null
++        return parseReport(raw)
++    }
++
++    /**
++     * 与 [probe] 相同，但返回探测器输出的原始 JSON 文本。
++     *
++     * 用于「复制报告」功能与设备实测：即使本启动器的解析逻辑与探测器结构版本不匹配，
++     * 原始文本依然可以被完整地贴进问题报告里。
++     */
++    fun probeRaw(
++        driverDir: String?,
++        nativeDir: String?,
++        cacheDir: String?,
++        driverLibName: String? = null,
++        mesaLibName: String = DEFAULT_PROBE_MESA_LIB,
++        applyVersionOverride: Boolean = false,
++        runDrawTest: Boolean = true,
++    ): String? {
++        if (!libraryLoaded) {
++            Logger.error(TAG, "gl_probe library is not loaded; cannot probe")
++            return null
++        }
++
++        return try {
++            nativeProbeGL(
++                driverDir, driverLibName, nativeDir, cacheDir,
++                mesaLibName, applyVersionOverride, runDrawTest
++            )
++        } catch (e: UnsatisfiedLinkError) {
++            Logger.error(TAG, "Native probe method not found", e)
++            null
++        } catch (e: Exception) {
++            Logger.error(TAG, "Native probe failed", e)
++            null
++        }
++    }
++
++    /**
++     * 解析探测器输出的 JSON。抽出为独立函数，便于在无 GPU 的环境下做单元测试。
++     */
++    fun parseReport(raw: String): GLProbeReport? {
++        return runCatching {
++            decodeGLProbeReport(raw)
++        }.onFailure {
++            Logger.error(TAG, "Could not parse probe report: $raw", it)
++        }.onSuccess { report ->
++            if (!report.isSchemaCompatible) {
++                Logger.warning(
++                    TAG,
++                    "Probe report schema ${report.schemaVersion} does not match the expected $GL_PROBE_SCHEMA_VERSION"
++                )
++            }
++            Logger.info(TAG, "Probe status: ${report.probeStatus}, Voxy supported: ${report.voxy.supported}")
++        }.getOrNull()
++    }
++
++    @Keep
++    @JvmStatic
++    private external fun nativeSetLogCallback(callback: GLProbeLogCallback)
++
++    @Keep
++    @JvmStatic
++    private external fun nativeProbeGL(
++        driverDir: String?,
++        driverLibName: String?,
++        nativeDir: String?,
++        cacheDir: String?,
++        mesaLibName: String?,
++        applyVersionOverride: Boolean,
++        runDrawTest: Boolean,
++    ): String?
++}
+diff --git a/ZalithLauncher/src/main/jni/Android.mk b/ZalithLauncher/src/main/jni/Android.mk
+index 4e4e356..213da0d 100644
+--- a/ZalithLauncher/src/main/jni/Android.mk
++++ b/ZalithLauncher/src/main/jni/Android.mk
+@@ -55,6 +55,25 @@ LOCAL_CFLAGS += -DADRENO_POSSIBLE
+ endif
+ 
+ 
++# Desktop-GL capability probe ("GL Checker"), see docs/desktopgl/.
++# NOTE: the ADRENO_POSSIBLE guard below is placed *before* BUILD_SHARED_LIBRARY on
++# purpose. The vulkan_check block above sets it afterwards, where it has no effect
++# and is then discarded by the next CLEAR_VARS -- so vulkan_checker.c is built
++# without ADRENO_POSSIBLE and silently probes the system Vulkan driver instead of
++# Turnip. Left as-is here to keep this change self-contained; tracked separately.
++include $(CLEAR_VARS)
++LOCAL_MODULE := gl_probe
++LOCAL_LDLIBS := -ldl -llog
++LOCAL_SHARED_LIBRARIES := driver_helper
++LOCAL_SRC_FILES := \
++    glprobe/gl_probe.c \
++    glprobe/jsonw.c
++ifeq ($(TARGET_ARCH_ABI),arm64-v8a)
++LOCAL_CFLAGS += -DADRENO_POSSIBLE
++endif
++include $(BUILD_SHARED_LIBRARY)
++
++
+ include $(CLEAR_VARS)
+ LOCAL_MODULE := exithook
+ LOCAL_LDLIBS := -ldl -llog
+diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
+new file mode 100644
+index 0000000..492f5fe
+--- /dev/null
++++ b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
+@@ -0,0 +1,1303 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++/*
++ * Desktop-GL capability probe ("GL Checker").
++ *
++ * Brings up a real desktop OpenGL core context through Mesa/Zink on Turnip in an
++ * offscreen OSMesa buffer, then reports — as JSON — whether this device can run
++ * Voxy. See docs/desktopgl/GLPROBE_SCHEMA.md for the output contract.
++ *
++ * Two deliberate choices worth knowing before editing:
++ *
++ * 1. The verdict is driven by *extension strings*, not by proc resolution.
++ *    Mesa hands back non-NULL pointers from OSMesaGetProcAddress for entry points
++ *    it was built with, whether or not the running driver advertises them, so
++ *    dlsym/GetProcAddress alone yields false positives. Voxy reaches these
++ *    functions through LWJGL, which only populates its pointer table for
++ *    extensions present in the advertised string set — so the extension string is
++ *    what actually gates Voxy. Proc rows are reported as secondary evidence.
++ *
++ * 2. MESA_GL_VERSION_OVERRIDE is cleared by default. The launcher sets it
++ *    unconditionally (GameLauncher.kt setRendererEnv), which forces the reported
++ *    version to 4.6 regardless of what the driver backs and would make this probe
++ *    report comfortable fiction. Callers can opt back in via applyVersionOverride
++ *    to reproduce in-game conditions.
++ *
++ * This file must stay free of pojav_environ coupling: it is built into its own
++ * module so it can run in an isolated process.
++ */
++
++#include <android/log.h>
++#include <dlfcn.h>
++#include <jni.h>
++#include <stdarg.h>
++#include <stdbool.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include <GL/osmesa.h>
++#include <GL/glext.h>
++#include <vulkan/vulkan.h>
++
++#include "glprobe/jsonw.h"
++
++#define ZL_GLPROBE_SCHEMA_VERSION 3
++
++/*
++ * Everything also goes to logcat, not just to the Java log callback. When the
++ * probe takes the process down, the callback's output may never be flushed --
++ * logcat is what remains, and it is what a bug reporter can actually capture.
++ */
++#define ALOG_TAG "GLProbeNative"
++#define ALOG_I(...) __android_log_print(ANDROID_LOG_INFO,  ALOG_TAG, __VA_ARGS__)
++#define ALOG_W(...) __android_log_print(ANDROID_LOG_WARN,  ALOG_TAG, __VA_ARGS__)
++#define ALOG_E(...) __android_log_print(ANDROID_LOG_ERROR, ALOG_TAG, __VA_ARGS__)
++
++/* Probe framebuffer. Tiny on purpose: we render correctness, not pixels. */
++#define PROBE_FB_DIM 4
++
++/* ------------------------------------------------------------------ logging */
++
++static jobject  g_logCallback = NULL;
++static jmethodID g_logMethod  = NULL;
++
++static void probe_log(JNIEnv *env, const char *level, const char *fmt, ...) {
++    if (!g_logCallback || !g_logMethod || !env) return;
++
++    char buffer[1024];
++    va_list args;
++    va_start(args, fmt);
++    vsnprintf(buffer, sizeof(buffer), fmt, args);
++    va_end(args);
++
++    jstring jLevel = (*env)->NewStringUTF(env, level);
++    jstring jMsg   = (*env)->NewStringUTF(env, buffer);
++
++    (*env)->CallVoidMethod(env, g_logCallback, g_logMethod, jLevel, jMsg);
++
++    if ((*env)->ExceptionCheck(env)) {
++        (*env)->ExceptionClear(env);
++    }
++
++    (*env)->DeleteLocalRef(env, jLevel);
++    (*env)->DeleteLocalRef(env, jMsg);
++}
++
++#define LOG_I(...) do { ALOG_I(__VA_ARGS__); probe_log(env, "INFO",  __VA_ARGS__); } while (0)
++#define LOG_W(...) do { ALOG_W(__VA_ARGS__); probe_log(env, "WARN",  __VA_ARGS__); } while (0)
++#define LOG_E(...) do { ALOG_E(__VA_ARGS__); probe_log(env, "ERROR", __VA_ARGS__); } while (0)
++
++JNIEXPORT void JNICALL
++Java_com_movtery_zalithlauncher_utils_device_GLProbe_nativeSetLogCallback(
++        JNIEnv *env, jclass clazz, jobject callback) {
++    (void) clazz;
++
++    if (g_logCallback != NULL) {
++        (*env)->DeleteGlobalRef(env, g_logCallback);
++        g_logCallback = NULL;
++        g_logMethod   = NULL;
++    }
++
++    if (callback != NULL) {
++        g_logCallback = (*env)->NewGlobalRef(env, callback);
++        jclass cbClass = (*env)->GetObjectClass(env, callback);
++        g_logMethod = (*env)->GetMethodID(env, cbClass, "log",
++                                          "(Ljava/lang/String;Ljava/lang/String;)V");
++        (*env)->DeleteLocalRef(env, cbClass);
++    }
++}
++
++/* ------------------------------------------------- capability tables (Voxy) */
++
++/*
++ * Voxy's hard gate, from VoxyClient.java / Capabilities.java:
++ *   systemSupported = compute && indirectParameters && !hasBrokenDepthSampler
++ * plus the features it uses unconditionally across ~92 DSA call sites.
++ * Missing any of these means Voxy disables itself.
++ */
++static const char *const REQUIRED_EXTENSIONS[] = {
++    "GL_ARB_indirect_parameters",
++    "GL_ARB_shader_draw_parameters",
++    "GL_ARB_buffer_storage",
++    "GL_ARB_direct_state_access",
++    "GL_ARB_compute_shader",
++    "GL_ARB_shader_image_load_store",
++};
++
++/* Voxy has working fallbacks for all of these; reported for triage only. */
++static const char *const OPTIONAL_EXTENSIONS[] = {
++    "GL_ARB_sparse_buffer",
++    "GL_ARB_gpu_shader_int64",
++    "GL_KHR_shader_subgroup",
++    "GL_NV_mesh_shader",
++    "GL_NV_representative_fragment_test",
++    "GL_NVX_gpu_memory_info",
++};
++
++static const char *const PROBED_PROCS[] = {
++    "glMultiDrawElementsIndirectCount",
++    "glMultiDrawElementsIndirectCountARB",
++    "glMultiDrawElementsIndirect",
++    "glDispatchComputeIndirect",
++    "glCreateBuffers",
++    "glNamedBufferStorage",
++    "glBindTextureUnit",
++    "glBufferStorage",
++    "glMemoryBarrier",
++};
++
++#define ARRAY_LEN(a) (sizeof(a) / sizeof((a)[0]))
++
++/* --------------------------------------------------------- GL entry points */
++
++typedef struct {
++    /* Core queries */
++    const GLubyte *(*GetString)(GLenum);
++    const GLubyte *(*GetStringi)(GLenum, GLuint);
++    void (*GetIntegerv)(GLenum, GLint *);
++    void (*GetInteger64v)(GLenum, GLint64 *);
++    void (*GetIntegeri_v)(GLenum, GLuint, GLint *);
++    GLenum (*GetError)(void);
++
++    /* Shaders */
++    GLuint (*CreateShader)(GLenum);
++    void (*ShaderSource)(GLuint, GLsizei, const GLchar *const *, const GLint *);
++    void (*CompileShader)(GLuint);
++    void (*GetShaderiv)(GLuint, GLenum, GLint *);
++    void (*GetShaderInfoLog)(GLuint, GLsizei, GLsizei *, GLchar *);
++    void (*DeleteShader)(GLuint);
++    GLuint (*CreateProgram)(void);
++    void (*AttachShader)(GLuint, GLuint);
++    void (*LinkProgram)(GLuint);
++    void (*GetProgramiv)(GLuint, GLenum, GLint *);
++    void (*GetProgramInfoLog)(GLuint, GLsizei, GLsizei *, GLchar *);
++    void (*UseProgram)(GLuint);
++    void (*DeleteProgram)(GLuint);
++
++    /* Buffers / VAO */
++    void (*GenBuffers)(GLsizei, GLuint *);
++    void (*BindBuffer)(GLenum, GLuint);
++    void (*BufferData)(GLenum, GLsizeiptr, const void *, GLenum);
++    void (*BindBufferBase)(GLenum, GLuint, GLuint);
++    void (*DeleteBuffers)(GLsizei, const GLuint *);
++    void (*GenVertexArrays)(GLsizei, GLuint *);
++    void (*BindVertexArray)(GLuint);
++    void (*DeleteVertexArrays)(GLsizei, const GLuint *);
++
++    /* Compute + barriers */
++    void (*DispatchCompute)(GLuint, GLuint, GLuint);
++    void (*MemoryBarrier)(GLbitfield);
++
++    /* FBO */
++    void (*GenTextures)(GLsizei, GLuint *);
++    void (*BindTexture)(GLenum, GLuint);
++    void (*TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void *);
++    void (*TexParameteri)(GLenum, GLenum, GLint);
++    void (*DeleteTextures)(GLsizei, const GLuint *);
++    void (*GenFramebuffers)(GLsizei, GLuint *);
++    void (*BindFramebuffer)(GLenum, GLuint);
++    void (*FramebufferTexture2D)(GLenum, GLenum, GLenum, GLuint, GLint);
++    GLenum (*CheckFramebufferStatus)(GLenum);
++    void (*DeleteFramebuffers)(GLsizei, const GLuint *);
++
++    /* Draw */
++    void (*Viewport)(GLint, GLint, GLsizei, GLsizei);
++    void (*ClearColor)(GLclampf, GLclampf, GLclampf, GLclampf);
++    void (*Clear)(GLbitfield);
++    void (*ReadPixels)(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void *);
++    void (*Finish)(void);
++    void (*MultiDrawElementsIndirectCount)(GLenum, GLenum, const void *, GLintptr, GLsizei, GLsizei);
++} gl_api;
++
++/* OSMesa entry points, resolved from the dlopen'd Mesa library. */
++typedef struct {
++    OSMesaContext (*CreateContextAttribs)(const int *, OSMesaContext);
++    OSMesaContext (*CreateContext)(GLenum, OSMesaContext);
++    GLboolean (*MakeCurrent)(OSMesaContext, void *, GLenum, GLsizei, GLsizei);
++    void (*DestroyContext)(OSMesaContext);
++    void *(*GetProcAddress)(const char *);
++} osmesa_api;
++
++/*
++ * Resolve order: OSMesaGetProcAddress first (the documented path, and the one
++ * that respects Mesa's own dispatch), then plain dlsym as a fallback for the
++ * GL 1.x entry points some Mesa builds omit from GetProcAddress.
++ */
++static void *probe_gpa(const osmesa_api *osm, void *handle, const char *name) {
++    void *fn = NULL;
++    if (osm->GetProcAddress) fn = osm->GetProcAddress(name);
++    if (!fn && handle)       fn = dlsym(handle, name);
++    return fn;
++}
++
++#define RESOLVE(field, name) \
++    (*(void **) &gl->field = probe_gpa(osm, handle, name))
++
++static void resolve_gl(gl_api *gl, const osmesa_api *osm, void *handle) {
++    memset(gl, 0, sizeof(*gl));
++
++    RESOLVE(GetString,     "glGetString");
++    RESOLVE(GetStringi,    "glGetStringi");
++    RESOLVE(GetIntegerv,   "glGetIntegerv");
++    RESOLVE(GetInteger64v, "glGetInteger64v");
++    RESOLVE(GetIntegeri_v, "glGetIntegeri_v");
++    RESOLVE(GetError,      "glGetError");
++
++    RESOLVE(CreateShader,      "glCreateShader");
++    RESOLVE(ShaderSource,      "glShaderSource");
++    RESOLVE(CompileShader,     "glCompileShader");
++    RESOLVE(GetShaderiv,       "glGetShaderiv");
++    RESOLVE(GetShaderInfoLog,  "glGetShaderInfoLog");
++    RESOLVE(DeleteShader,      "glDeleteShader");
++    RESOLVE(CreateProgram,     "glCreateProgram");
++    RESOLVE(AttachShader,      "glAttachShader");
++    RESOLVE(LinkProgram,       "glLinkProgram");
++    RESOLVE(GetProgramiv,      "glGetProgramiv");
++    RESOLVE(GetProgramInfoLog, "glGetProgramInfoLog");
++    RESOLVE(UseProgram,        "glUseProgram");
++    RESOLVE(DeleteProgram,     "glDeleteProgram");
++
++    RESOLVE(GenBuffers,         "glGenBuffers");
++    RESOLVE(BindBuffer,         "glBindBuffer");
++    RESOLVE(BufferData,         "glBufferData");
++    RESOLVE(BindBufferBase,     "glBindBufferBase");
++    RESOLVE(DeleteBuffers,      "glDeleteBuffers");
++    RESOLVE(GenVertexArrays,    "glGenVertexArrays");
++    RESOLVE(BindVertexArray,    "glBindVertexArray");
++    RESOLVE(DeleteVertexArrays, "glDeleteVertexArrays");
++
++    RESOLVE(DispatchCompute, "glDispatchCompute");
++    RESOLVE(MemoryBarrier,   "glMemoryBarrier");
++
++    RESOLVE(GenTextures,            "glGenTextures");
++    RESOLVE(BindTexture,            "glBindTexture");
++    RESOLVE(TexImage2D,             "glTexImage2D");
++    RESOLVE(TexParameteri,          "glTexParameteri");
++    RESOLVE(DeleteTextures,         "glDeleteTextures");
++    RESOLVE(GenFramebuffers,        "glGenFramebuffers");
++    RESOLVE(BindFramebuffer,        "glBindFramebuffer");
++    RESOLVE(FramebufferTexture2D,   "glFramebufferTexture2D");
++    RESOLVE(CheckFramebufferStatus, "glCheckFramebufferStatus");
++    RESOLVE(DeleteFramebuffers,     "glDeleteFramebuffers");
++
++    RESOLVE(Viewport,   "glViewport");
++    RESOLVE(ClearColor, "glClearColor");
++    RESOLVE(Clear,      "glClear");
++    RESOLVE(ReadPixels, "glReadPixels");
++    RESOLVE(Finish,     "glFinish");
++
++    /* Prefer the core entry point; fall back to the ARB alias. */
++    RESOLVE(MultiDrawElementsIndirectCount, "glMultiDrawElementsIndirectCount");
++    if (!gl->MultiDrawElementsIndirectCount) {
++        RESOLVE(MultiDrawElementsIndirectCount, "glMultiDrawElementsIndirectCountARB");
++    }
++}
++
++#undef RESOLVE
++
++/* ------------------------------------------------------- extension handling */
++
++typedef struct {
++    char **names;
++    int    count;
++} ext_list;
++
++static void ext_list_free(ext_list *list) {
++    for (int i = 0; i < list->count; i++) free(list->names[i]);
++    free(list->names);
++    list->names = NULL;
++    list->count = 0;
++}
++
++/* Core profiles drop the monolithic GL_EXTENSIONS string, so enumerate indexed. */
++static bool collect_extensions(const gl_api *gl, ext_list *out) {
++    out->names = NULL;
++    out->count = 0;
++
++    if (!gl->GetIntegerv || !gl->GetStringi) return false;
++
++    GLint n = 0;
++    gl->GetIntegerv(GL_NUM_EXTENSIONS, &n);
++    if (n <= 0) return false;
++
++    out->names = calloc((size_t) n, sizeof(char *));
++    if (!out->names) return false;
++
++    for (GLint i = 0; i < n; i++) {
++        const GLubyte *e = gl->GetStringi(GL_EXTENSIONS, (GLuint) i);
++        if (!e) continue;
++        out->names[out->count] = strdup((const char *) e);
++        if (out->names[out->count]) out->count++;
++    }
++    return true;
++}
++
++static bool has_ext(const ext_list *list, const char *name) {
++    for (int i = 0; i < list->count; i++) {
++        if (strcmp(list->names[i], name) == 0) return true;
++    }
++    return false;
++}
++
++/* --------------------------------------------------------- shader compiling */
++
++/*
++ * Mirrors what Voxy actually feeds the driver: a GLSL 460 core vertex stage
++ * reading gl_DrawID (ARB_shader_draw_parameters), and a 430 compute stage
++ * writing an indirect command buffer through an SSBO.
++ */
++static const char *VS_460_DRAWID_SRC =
++    "#version 460 core\n"
++    "flat out int vDrawId;\n"
++    "void main() {\n"
++    "    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));\n"
++    "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
++    "    vDrawId = gl_DrawID;\n"
++    "}\n";
++
++static const char *FS_460_SRC =
++    "#version 460 core\n"
++    "flat in int vDrawId;\n"
++    "out vec4 fragColor;\n"
++    "void main() {\n"
++    "    fragColor = (vDrawId == 0) ? vec4(1.0, 0.0, 0.0, 1.0)\n"
++    "                               : vec4(0.0, 0.0, 1.0, 1.0);\n"
++    "}\n";
++
++static const char *CS_430_SRC =
++    "#version 430 core\n"
++    "layout(local_size_x = 1) in;\n"
++    "struct DrawElementsIndirectCommand {\n"
++    "    uint count; uint instanceCount; uint firstIndex;\n"
++    "    uint baseVertex; uint baseInstance;\n"
++    "};\n"
++    "layout(std430, binding = 0) buffer Cmds { DrawElementsIndirectCommand cmds[]; };\n"
++    "layout(std430, binding = 1) buffer Params { uint drawCount; };\n"
++    "void main() {\n"
++    "    cmds[0].count = 3u;\n"
++    "    cmds[0].instanceCount = 1u;\n"
++    "    cmds[0].firstIndex = 0u;\n"
++    "    cmds[0].baseVertex = 0u;\n"
++    "    cmds[0].baseInstance = 0u;\n"
++    "    drawCount = 1u;\n"
++    "}\n";
++
++/*
++ * Compiles src, returning the shader (0 on failure). On failure the info log is
++ * copied into log_out — that text is the single most useful thing a user can
++ * paste into a bug report, so it is always surfaced.
++ */
++static GLuint compile_shader(const gl_api *gl, GLenum stage, const char *src,
++                             char *log_out, size_t log_cap) {
++    if (log_cap) log_out[0] = '\0';
++    if (!gl->CreateShader || !gl->ShaderSource || !gl->CompileShader || !gl->GetShaderiv) {
++        snprintf(log_out, log_cap, "shader entry points unavailable");
++        return 0;
++    }
++
++    GLuint sh = gl->CreateShader(stage);
++    if (!sh) {
++        snprintf(log_out, log_cap, "glCreateShader returned 0");
++        return 0;
++    }
++
++    gl->ShaderSource(sh, 1, &src, NULL);
++    gl->CompileShader(sh);
++
++    GLint status = GL_FALSE;
++    gl->GetShaderiv(sh, GL_COMPILE_STATUS, &status);
++
++    if (status != GL_TRUE) {
++        if (gl->GetShaderInfoLog && log_cap > 1) {
++            GLsizei written = 0;
++            gl->GetShaderInfoLog(sh, (GLsizei) log_cap - 1, &written, log_out);
++            log_out[(written >= 0 && (size_t) written < log_cap) ? written : log_cap - 1] = '\0';
++        }
++        if (gl->DeleteShader) gl->DeleteShader(sh);
++        return 0;
++    }
++    return sh;
++}
++
++static GLuint link_program(const gl_api *gl, GLuint a, GLuint b,
++                           char *log_out, size_t log_cap) {
++    if (log_cap) log_out[0] = '\0';
++    if (!gl->CreateProgram || !gl->AttachShader || !gl->LinkProgram || !gl->GetProgramiv) {
++        snprintf(log_out, log_cap, "program entry points unavailable");
++        return 0;
++    }
++
++    GLuint prog = gl->CreateProgram();
++    if (!prog) return 0;
++
++    gl->AttachShader(prog, a);
++    if (b) gl->AttachShader(prog, b);
++    gl->LinkProgram(prog);
++
++    GLint status = GL_FALSE;
++    gl->GetProgramiv(prog, GL_LINK_STATUS, &status);
++    if (status != GL_TRUE) {
++        if (gl->GetProgramInfoLog && log_cap > 1) {
++            GLsizei written = 0;
++            gl->GetProgramInfoLog(prog, (GLsizei) log_cap - 1, &written, log_out);
++            log_out[(written >= 0 && (size_t) written < log_cap) ? written : log_cap - 1] = '\0';
++        }
++        if (gl->DeleteProgram) gl->DeleteProgram(prog);
++        return 0;
++    }
++    return prog;
++}
++
++/* ------------------------------------------------- end-to-end mini-Voxy test */
++
++typedef struct {
++    bool run;
++    bool passed;
++    char detail[512];
++} draw_test_result;
++
++/*
++ * The gold-standard check: reproduce Voxy's actual draw path in miniature.
++ * A compute shader fills an indirect command buffer and a count, then
++ * glMultiDrawElementsIndirectCount consumes both to draw one triangle into a
++ * 4x4 FBO. Passing means the exact pattern Voxy relies on works end to end,
++ * which no amount of extension-string inspection can establish.
++ */
++static void run_draw_test(JNIEnv *env, const gl_api *gl, draw_test_result *res) {
++    res->run    = true;
++    res->passed = false;
++    res->detail[0] = '\0';
++
++#define FAIL(msg) do { snprintf(res->detail, sizeof(res->detail), "%s", (msg)); goto cleanup; } while (0)
++
++    GLuint vao = 0, ebo = 0, cmdBuf = 0, paramBuf = 0;
++    GLuint tex = 0, fbo = 0;
++    GLuint csProg = 0, gfxProg = 0;
++    GLuint cs = 0, vs = 0, fs = 0;
++    char log[512];
++
++    if (!gl->DispatchCompute || !gl->MemoryBarrier || !gl->MultiDrawElementsIndirectCount) {
++        FAIL("required entry points missing (compute / MDIC)");
++    }
++    if (!gl->GenVertexArrays || !gl->GenBuffers || !gl->GenFramebuffers) {
++        FAIL("required entry points missing (buffers / FBO)");
++    }
++
++    cs = compile_shader(gl, GL_COMPUTE_SHADER, CS_430_SRC, log, sizeof(log));
++    if (!cs) { snprintf(res->detail, sizeof(res->detail), "compute compile failed: %s", log); goto cleanup; }
++    csProg = link_program(gl, cs, 0, log, sizeof(log));
++    if (!csProg) { snprintf(res->detail, sizeof(res->detail), "compute link failed: %s", log); goto cleanup; }
++
++    vs = compile_shader(gl, GL_VERTEX_SHADER, VS_460_DRAWID_SRC, log, sizeof(log));
++    if (!vs) { snprintf(res->detail, sizeof(res->detail), "vertex compile failed: %s", log); goto cleanup; }
++    fs = compile_shader(gl, GL_FRAGMENT_SHADER, FS_460_SRC, log, sizeof(log));
++    if (!fs) { snprintf(res->detail, sizeof(res->detail), "fragment compile failed: %s", log); goto cleanup; }
++    gfxProg = link_program(gl, vs, fs, log, sizeof(log));
++    if (!gfxProg) { snprintf(res->detail, sizeof(res->detail), "graphics link failed: %s", log); goto cleanup; }
++
++    /* Core profile requires a bound VAO for any draw. */
++    gl->GenVertexArrays(1, &vao);
++    gl->BindVertexArray(vao);
++
++    const GLuint indices[3] = {0, 1, 2};
++    gl->GenBuffers(1, &ebo);
++    gl->BindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo);
++    gl->BufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(indices), indices, GL_STATIC_DRAW);
++
++    /* Zero-init both buffers so a no-op compute stage fails the test loudly. */
++    const GLuint zeros[8] = {0};
++    gl->GenBuffers(1, &cmdBuf);
++    gl->BindBuffer(GL_SHADER_STORAGE_BUFFER, cmdBuf);
++    gl->BufferData(GL_SHADER_STORAGE_BUFFER, sizeof(GLuint) * 5, zeros, GL_STATIC_DRAW);
++
++    gl->GenBuffers(1, &paramBuf);
++    gl->BindBuffer(GL_SHADER_STORAGE_BUFFER, paramBuf);
++    gl->BufferData(GL_SHADER_STORAGE_BUFFER, sizeof(GLuint), zeros, GL_STATIC_DRAW);
++
++    gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, cmdBuf);
++    gl->BindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, paramBuf);
++
++    gl->UseProgram(csProg);
++    gl->DispatchCompute(1, 1, 1);
++    gl->MemoryBarrier(GL_ALL_BARRIER_BITS);
++
++    /* Render target */
++    gl->GenTextures(1, &tex);
++    gl->BindTexture(GL_TEXTURE_2D, tex);
++    gl->TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, PROBE_FB_DIM, PROBE_FB_DIM, 0,
++                   GL_RGBA, GL_UNSIGNED_BYTE, NULL);
++    gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
++    gl->TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
++
++    gl->GenFramebuffers(1, &fbo);
++    gl->BindFramebuffer(GL_FRAMEBUFFER, fbo);
++    gl->FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
++    if (gl->CheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
++        FAIL("probe FBO incomplete");
++    }
++
++    gl->Viewport(0, 0, PROBE_FB_DIM, PROBE_FB_DIM);
++    gl->ClearColor(0.0f, 0.0f, 0.0f, 1.0f);
++    gl->Clear(GL_COLOR_BUFFER_BIT);
++
++    gl->UseProgram(gfxProg);
++    gl->BindBuffer(GL_DRAW_INDIRECT_BUFFER, cmdBuf);
++    gl->BindBuffer(GL_PARAMETER_BUFFER, paramBuf);
++
++    /* Drain any pre-existing error so the check below is attributable. */
++    if (gl->GetError) while (gl->GetError() != GL_NO_ERROR) { }
++
++    gl->MultiDrawElementsIndirectCount(GL_TRIANGLES, GL_UNSIGNED_INT,
++                                       (const void *) 0, /* indirect offset */
++                                       0,                /* drawcount offset */
++                                       1,                /* maxdrawcount */
++                                       0);               /* tightly packed */
++    if (gl->Finish) gl->Finish();
++
++    GLenum err = gl->GetError ? gl->GetError() : GL_NO_ERROR;
++    if (err != GL_NO_ERROR) {
++        snprintf(res->detail, sizeof(res->detail),
++                 "glMultiDrawElementsIndirectCount raised GL error 0x%04x", err);
++        goto cleanup;
++    }
++
++    unsigned char px[4] = {0, 0, 0, 0};
++    gl->ReadPixels(PROBE_FB_DIM / 2, PROBE_FB_DIM / 2, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
++
++    /* The vertex stage paints red only when gl_DrawID reads back as 0. */
++    if (px[0] > 200 && px[1] < 60 && px[2] < 60) {
++        res->passed = true;
++        snprintf(res->detail, sizeof(res->detail), "compute-generated MDIC draw verified");
++    } else {
++        snprintf(res->detail, sizeof(res->detail),
++                 "unexpected pixel rgba(%u,%u,%u,%u); expected red", px[0], px[1], px[2], px[3]);
++    }
++
++cleanup:
++    if (gl->UseProgram) gl->UseProgram(0);
++    if (gl->BindFramebuffer) gl->BindFramebuffer(GL_FRAMEBUFFER, 0);
++    if (gl->DeleteShader) {
++        if (cs) gl->DeleteShader(cs);
++        if (vs) gl->DeleteShader(vs);
++        if (fs) gl->DeleteShader(fs);
++    }
++    if (gl->DeleteProgram) {
++        if (csProg)  gl->DeleteProgram(csProg);
++        if (gfxProg) gl->DeleteProgram(gfxProg);
++    }
++    if (gl->DeleteBuffers) {
++        if (ebo)      gl->DeleteBuffers(1, &ebo);
++        if (cmdBuf)   gl->DeleteBuffers(1, &cmdBuf);
++        if (paramBuf) gl->DeleteBuffers(1, &paramBuf);
++    }
++    if (tex && gl->DeleteTextures)      gl->DeleteTextures(1, &tex);
++    if (fbo && gl->DeleteFramebuffers)  gl->DeleteFramebuffers(1, &fbo);
++    if (vao && gl->DeleteVertexArrays)  gl->DeleteVertexArrays(1, &vao);
++
++    if (res->passed) LOG_I("Draw test passed: %s", res->detail);
++    else             LOG_W("Draw test failed: %s", res->detail);
++
++#undef FAIL
++}
++
++/* ------------------------------------------------------------ context setup */
++
++/* Highest first; the first that comes up wins and is reported honestly. */
++static const struct { int major, minor; } CONTEXT_LADDER[] = {
++    {4, 6}, {4, 5}, {4, 3}, {3, 3},
++};
++
++static OSMesaContext create_best_context(JNIEnv *env, const osmesa_api *osm,
++                                         int *out_major, int *out_minor) {
++    *out_major = 0;
++    *out_minor = 0;
++
++    if (osm->CreateContextAttribs) {
++        for (size_t i = 0; i < ARRAY_LEN(CONTEXT_LADDER); i++) {
++            const int attribs[] = {
++                OSMESA_FORMAT,                OSMESA_RGBA,
++                OSMESA_DEPTH_BITS,            24,
++                OSMESA_STENCIL_BITS,          8,
++                OSMESA_PROFILE,               OSMESA_CORE_PROFILE,
++                OSMESA_CONTEXT_MAJOR_VERSION, CONTEXT_LADDER[i].major,
++                OSMESA_CONTEXT_MINOR_VERSION, CONTEXT_LADDER[i].minor,
++                0
++            };
++            OSMesaContext ctx = osm->CreateContextAttribs(attribs, NULL);
++            if (ctx) {
++                *out_major = CONTEXT_LADDER[i].major;
++                *out_minor = CONTEXT_LADDER[i].minor;
++                LOG_I("Created core context %d.%d", *out_major, *out_minor);
++                return ctx;
++            }
++            LOG_W("Core context %d.%d unavailable", CONTEXT_LADDER[i].major, CONTEXT_LADDER[i].minor);
++        }
++    }
++
++    /* Legacy path: whatever compatibility context Mesa gives us. */
++    if (osm->CreateContext) {
++        OSMesaContext ctx = osm->CreateContext(OSMESA_RGBA, NULL);
++        if (ctx) LOG_W("Fell back to a legacy OSMesaCreateContext context");
++        return ctx;
++    }
++    return NULL;
++}
++
++/* ------------------------------------------------ Vulkan sanity pre-check */
++
++typedef struct {
++    bool     ok;
++    uint32_t deviceCount;
++    char     deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
++    uint32_t apiVersion;
++    uint32_t driverVersion;
++    uint32_t vendorID;
++    uint32_t deviceID;
++    char     failure[256];
++} vk_info;
++
++/*
++ * Ask the Vulkan loader whether it actually has a usable physical device,
++ * before letting Mesa/Zink anywhere near it.
++ *
++ * This exists because of a real crash: on an Adreno 830 (Snapdragon 8 Elite),
++ * Turnip loads successfully but Mesa 23.0.4's Zink then dereferences NULL deep
++ * inside OSMesaCreateContextAttribs -- almost certainly because this vintage of
++ * Turnip does not recognise the a8xx GPU and produces no device. A segfault
++ * inside the driver cannot be caught in-process, so the only way to keep the
++ * probe useful on such devices is to refuse to proceed and say why.
++ */
++static void query_vulkan_device(JNIEnv *env, void *handle, vk_info *info) {
++    memset(info, 0, sizeof(*info));
++
++    PFN_vkCreateInstance           pCreate  = (PFN_vkCreateInstance)           dlsym(handle, "vkCreateInstance");
++    PFN_vkEnumeratePhysicalDevices pEnum    = (PFN_vkEnumeratePhysicalDevices) dlsym(handle, "vkEnumeratePhysicalDevices");
++    PFN_vkGetPhysicalDeviceProperties pProp = (PFN_vkGetPhysicalDeviceProperties) dlsym(handle, "vkGetPhysicalDeviceProperties");
++    PFN_vkDestroyInstance          pDestroy = (PFN_vkDestroyInstance)          dlsym(handle, "vkDestroyInstance");
++
++    if (!pCreate || !pEnum || !pProp) {
++        snprintf(info->failure, sizeof(info->failure),
++                 "Vulkan entry points missing from the loader");
++        return;
++    }
++
++    VkApplicationInfo app = {
++        .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
++        .pApplicationName = "ZalithGLProbe",
++        .applicationVersion = 1,
++        .pEngineName = "ZalithGLProbe",
++        .engineVersion = 1,
++        /* 1.0 keeps instance creation maximally permissive for enumeration. */
++        .apiVersion = VK_API_VERSION_1_0,
++    };
++    VkInstanceCreateInfo ci = {
++        .sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO,
++        .pApplicationInfo = &app,
++    };
++
++    VkInstance instance = VK_NULL_HANDLE;
++    VkResult res = pCreate(&ci, NULL, &instance);
++    if (res != VK_SUCCESS || instance == VK_NULL_HANDLE) {
++        snprintf(info->failure, sizeof(info->failure), "vkCreateInstance failed (VkResult %d)", res);
++        return;
++    }
++
++    uint32_t count = 0;
++    res = pEnum(instance, &count, NULL);
++    if (res != VK_SUCCESS || count == 0) {
++        snprintf(info->failure, sizeof(info->failure),
++                 "no Vulkan physical device (VkResult %d, count %u)", res, count);
++        if (pDestroy) pDestroy(instance, NULL);
++        return;
++    }
++
++    VkPhysicalDevice devices[8];
++    uint32_t want = count > 8 ? 8 : count;
++    res = pEnum(instance, &want, devices);
++    if ((res != VK_SUCCESS && res != VK_INCOMPLETE) || want == 0) {
++        snprintf(info->failure, sizeof(info->failure),
++                 "could not retrieve physical devices (VkResult %d)", res);
++        if (pDestroy) pDestroy(instance, NULL);
++        return;
++    }
++
++    VkPhysicalDeviceProperties props;
++    pProp(devices[0], &props);
++
++    info->ok            = true;
++    info->deviceCount   = count;
++    info->apiVersion    = props.apiVersion;
++    info->driverVersion = props.driverVersion;
++    info->vendorID      = props.vendorID;
++    info->deviceID      = props.deviceID;
++    snprintf(info->deviceName, sizeof(info->deviceName), "%s", props.deviceName);
++
++    LOG_I("Vulkan device: %s (api %u.%u.%u, vendor 0x%04x, device 0x%04x, count %u)",
++          info->deviceName,
++          VK_VERSION_MAJOR(info->apiVersion), VK_VERSION_MINOR(info->apiVersion),
++          VK_VERSION_PATCH(info->apiVersion),
++          info->vendorID, info->deviceID, info->deviceCount);
++
++    if (pDestroy) pDestroy(instance, NULL);
++}
++
++static void write_vulkan_device_json(json_writer *w, const vk_info *info) {
++    jw_key(w, "vulkanDevice");
++    jw_raw(w, "{");
++    jw_kv_bool(w, "usable", info->ok);
++    jw_raw(w, ",");
++    jw_kv_i64(w, "deviceCount", info->deviceCount);
++    jw_raw(w, ",");
++    jw_kv_str_or_null(w, "name", info->ok ? info->deviceName : NULL);
++    jw_raw(w, ",");
++    if (info->ok) {
++        char ver[32];
++        snprintf(ver, sizeof(ver), "%u.%u.%u",
++                 VK_VERSION_MAJOR(info->apiVersion), VK_VERSION_MINOR(info->apiVersion),
++                 VK_VERSION_PATCH(info->apiVersion));
++        jw_kv_str(w, "apiVersion", ver);
++    } else {
++        jw_kv_str_or_null(w, "apiVersion", NULL);
++    }
++    jw_raw(w, ",");
++    jw_kv_i64(w, "driverVersion", info->driverVersion);
++    jw_raw(w, ",");
++    jw_kv_i64(w, "vendorID", info->vendorID);
++    jw_raw(w, ",");
++    jw_kv_i64(w, "deviceID", info->deviceID);
++    jw_raw(w, ",");
++    jw_kv_str_or_null(w, "failure", info->ok ? NULL : info->failure);
++    jw_raw(w, "}");
++}
++
++/* --------------------------------------------------------------- JNI entry */
++
++void *loadTurnipVulkan(const char *driver_path, const char *native_dir, const char *cache_dir);
++
++static void set_vulkan_ptr_env(void *ptr) {
++    char value[64];
++    snprintf(value, sizeof(value), "%llx", (unsigned long long) (uintptr_t) ptr);
++    setenv("VULKAN_PTR", value, 1);
++}
++
++/*
++ * Mirrors egl_bridge.c:load_vulkan(). Getting this wrong is fatal rather than
++ * merely wrong: this fork's Mesa reads the loader address out of VULKAN_PTR and
++ * parses it with strtoul during its pthread_once init, with no NULL check, so
++ * leaving the variable unset segfaults inside OSMesaCreateContextAttribs. An
++ * earlier revision of this probe skipped the system fallback and did exactly
++ * that on an Adreno 830 device.
++ *
++ * Falling back to the system Vulkan driver is also the honest thing to probe:
++ * it is what the launcher itself runs when Turnip will not load. The caller
++ * reports which one was used.
++ */
++static void *load_vulkan_for_probe(JNIEnv *env, const char *driver_lib_name,
++                                   const char *driver_dir, const char *cache_dir,
++                                   const char **out_source) {
++    *out_source = "none";
++
++#ifdef ADRENO_POSSIBLE
++    if (driver_dir && cache_dir) {
++        /*
++         * Argument order matters and is easy to get wrong: loadTurnipVulkan's
++         * first parameter is the driver *library* (NULL selects the default
++         * libvulkan_freedreno.so), while the second is the *directory* used for
++         * the linker namespace. Passing a directory as the first argument makes
++         * linker_ns_dlopen try to dlopen a directory and silently return NULL.
++         */
++        LOG_I("Attempting Turnip: lib=%s dir=%s cache=%s",
++              driver_lib_name ? driver_lib_name : "(default libvulkan_freedreno.so)",
++              driver_dir, cache_dir);
++        void *turnip = loadTurnipVulkan(driver_lib_name, driver_dir, cache_dir);
++        if (turnip) {
++            *out_source = "turnip";
++            LOG_I("Turnip loaded (loader=%p)", turnip);
++            return turnip;
++        }
++        LOG_W("loadTurnipVulkan returned NULL; falling back to the system Vulkan driver");
++    } else {
++        LOG_W("driverDir/cacheDir not supplied; skipping Turnip");
++    }
++#else
++    (void) driver_lib_name; (void) driver_dir; (void) cache_dir;
++    LOG_W("Built without ADRENO_POSSIBLE; skipping Turnip");
++#endif
++
++    void *system_vk = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);
++    if (system_vk) {
++        *out_source = "system";
++        LOG_W("Using the system Vulkan driver (loader=%p) -- not the shipping configuration", system_vk);
++    } else {
++        const char *err = dlerror();
++        LOG_E("No Vulkan loader at all: %s", err ? err : "unknown");
++    }
++    return system_vk;
++}
++
++static char *jstr_dup(JNIEnv *env, jstring s) {
++    if (!s) return NULL;
++    const char *chars = (*env)->GetStringUTFChars(env, s, NULL);
++    if (!chars) return NULL;
++    char *copy = strdup(chars);
++    (*env)->ReleaseStringUTFChars(env, s, chars);
++    return copy;
++}
++
++/*
++ * Emits the full report. Every early return still produces a schema-valid
++ * document with probeStatus set, so the UI never has to handle a null.
++ */
++JNIEXPORT jstring JNICALL
++Java_com_movtery_zalithlauncher_utils_device_GLProbe_nativeProbeGL(
++        JNIEnv *env, jclass clazz,
++        jstring jDriverDir, jstring jDriverLibName, jstring jNativeDir, jstring jCacheDir,
++        jstring jMesaLibName, jboolean applyVersionOverride, jboolean runDrawTest) {
++    (void) clazz;
++
++    char *driverDir     = jstr_dup(env, jDriverDir);
++    char *driverLibName = jstr_dup(env, jDriverLibName);
++    char *nativeDir     = jstr_dup(env, jNativeDir);
++    char *cacheDir      = jstr_dup(env, jCacheDir);
++    char *mesaLibName   = jstr_dup(env, jMesaLibName);
++
++    json_writer w;
++    jw_init(&w);
++    jw_raw(&w, "{");
++    jw_kv_i64(&w, "schemaVersion", ZL_GLPROBE_SCHEMA_VERSION);
++
++    void          *mesaHandle = NULL;
++    void          *vulkanPtr  = NULL;
++    OSMesaContext  ctx        = NULL;
++    void          *fbBuffer   = NULL;
++    osmesa_api     osm        = {0};
++    gl_api         gl         = {0};
++    ext_list       exts       = {0};
++    bool           turnipLoaded = false;
++    vk_info        vkInfo     = {0};
++
++    /* --- Zink + Turnip environment ------------------------------------- */
++    setenv("GALLIUM_DRIVER", "zink", 1);
++    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 1);
++    setenv("MESA_ANDROID_NO_KMS_SWRAST", "1", 1);
++    if (applyVersionOverride) {
++        setenv("MESA_GL_VERSION_OVERRIDE", "4.6", 1);
++        setenv("MESA_GLSL_VERSION_OVERRIDE", "460", 1);
++    } else {
++        /* See the file header: an inherited override would fake the verdict. */
++        unsetenv("MESA_GL_VERSION_OVERRIDE");
++        unsetenv("MESA_GLSL_VERSION_OVERRIDE");
++    }
++
++    const char *vulkanSource = "none";
++    char turnipFailure[256] = {0};
++    /* Fall back to the app's own native dir when no explicit driver dir is given. */
++    const char *effectiveDriverDir = driverDir ? driverDir : nativeDir;
++    vulkanPtr = load_vulkan_for_probe(env, driverLibName, effectiveDriverDir, cacheDir, &vulkanSource);
++    turnipLoaded = strcmp(vulkanSource, "turnip") == 0;
++
++    /*
++     * Turnip *loading* and Turnip *working* are different things. On an Adreno 830
++     * (Snapdragon 8 Elite) the bundled Turnip loads cleanly and then enumerates
++     * zero physical devices; the launcher commits to it regardless, which is
++     * exactly why Zink dies there. Verify the device before handing it to Mesa,
++     * and if the preferred driver is unusable, retry on the system driver so the
++     * report can still say what the hardware is capable of.
++     */
++    if (vulkanPtr) {
++        query_vulkan_device(env, vulkanPtr, &vkInfo);
++
++        if (!vkInfo.ok && turnipLoaded) {
++            snprintf(turnipFailure, sizeof(turnipFailure), "%s", vkInfo.failure);
++            LOG_W("Turnip loaded but exposes no usable device (%s); retrying on the system driver",
++                  turnipFailure);
++
++            void *systemVk = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);
++            if (systemVk) {
++                vk_info systemInfo;
++                query_vulkan_device(env, systemVk, &systemInfo);
++                if (systemInfo.ok) {
++                    vulkanPtr    = systemVk;
++                    vulkanSource = "system";
++                    turnipLoaded = false;
++                    vkInfo       = systemInfo;
++                    LOG_W("Falling back to the system Vulkan driver -- results will NOT reflect "
++                          "the launcher's shipping configuration");
++                }
++            }
++        }
++    }
++
++    if (vulkanPtr) set_vulkan_ptr_env(vulkanPtr);
++
++    jw_raw(&w, ",");
++    jw_key(&w, "vulkan");
++    jw_raw(&w, "{");
++    jw_kv_bool(&w, "turnipRequested", effectiveDriverDir != NULL && cacheDir != NULL);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "turnipLoaded", turnipLoaded);
++    jw_raw(&w, ",");
++    jw_kv_str(&w, "source", vulkanSource);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "turnipFailure", turnipFailure[0] ? turnipFailure : NULL);
++    jw_raw(&w, "}");
++
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "versionOverrideApplied", applyVersionOverride == JNI_TRUE);
++
++    jw_raw(&w, ",");
++    write_vulkan_device_json(&w, &vkInfo);
++
++    /*
++     * Without a loader address, Mesa's strtoul(getenv("VULKAN_PTR")) dereferences
++     * NULL and takes the process down. Stop here instead.
++     */
++    if (!vulkanPtr) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_vulkan");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "no Vulkan loader available; Zink cannot be initialised");
++        goto finish;
++    }
++
++    if (!vkInfo.ok) {
++        LOG_E("Refusing to initialise Zink: %s", vkInfo.failure);
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_vulkan_device");
++        jw_raw(&w, ",");
++        char msg[512];
++        snprintf(msg, sizeof(msg),
++                 "the %s Vulkan driver exposes no usable device (%s); Zink cannot run on it",
++                 vulkanSource, vkInfo.failure);
++        jw_key(&w, "error");
++        jw_str(&w, msg);
++        goto finish;
++    }
++
++    /* --- Mesa ----------------------------------------------------------- */
++    if (!mesaLibName || !*mesaLibName) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_mesa");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "no Mesa library name supplied");
++        goto finish;
++    }
++
++    char mesaPath[1024];
++    if (mesaLibName[0] == '/') {
++        snprintf(mesaPath, sizeof(mesaPath), "%s", mesaLibName);
++    } else {
++        snprintf(mesaPath, sizeof(mesaPath), "%s/%s", nativeDir ? nativeDir : ".", mesaLibName);
++    }
++
++    mesaHandle = dlopen(mesaPath, RTLD_LOCAL | RTLD_NOW);
++    if (!mesaHandle) {
++        const char *dlerr = dlerror();
++        LOG_E("dlopen(%s) failed: %s", mesaPath, dlerr ? dlerr : "unknown");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_mesa");
++        jw_raw(&w, ",");
++        jw_key(&w, "error");
++        char msg[1280];
++        snprintf(msg, sizeof(msg), "dlopen(%s) failed: %s", mesaPath, dlerr ? dlerr : "unknown");
++        jw_str(&w, msg);
++        goto finish;
++    }
++
++    *(void **) &osm.CreateContextAttribs = dlsym(mesaHandle, "OSMesaCreateContextAttribs");
++    *(void **) &osm.CreateContext        = dlsym(mesaHandle, "OSMesaCreateContext");
++    *(void **) &osm.MakeCurrent          = dlsym(mesaHandle, "OSMesaMakeCurrent");
++    *(void **) &osm.DestroyContext       = dlsym(mesaHandle, "OSMesaDestroyContext");
++    *(void **) &osm.GetProcAddress       = dlsym(mesaHandle, "OSMesaGetProcAddress");
++
++    if (!osm.MakeCurrent || (!osm.CreateContextAttribs && !osm.CreateContext)) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_mesa");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "OSMesa entry points missing from the Mesa library");
++        goto finish;
++    }
++
++    /* --- Context -------------------------------------------------------- */
++    int reqMajor = 0, reqMinor = 0;
++    ctx = create_best_context(env, &osm, &reqMajor, &reqMinor);
++    if (!ctx) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_context");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "could not create any OpenGL context through Zink");
++        goto finish;
++    }
++
++    fbBuffer = calloc((size_t) PROBE_FB_DIM * PROBE_FB_DIM, 4);
++    if (!fbBuffer || !osm.MakeCurrent(ctx, fbBuffer, GL_UNSIGNED_BYTE, PROBE_FB_DIM, PROBE_FB_DIM)) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_context");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "OSMesaMakeCurrent failed");
++        goto finish;
++    }
++
++    resolve_gl(&gl, &osm, mesaHandle);
++    if (!gl.GetString) {
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "probeStatus", "no_context");
++        jw_raw(&w, ",");
++        jw_kv_str(&w, "error", "glGetString unavailable on the current context");
++        goto finish;
++    }
++
++    jw_raw(&w, ",");
++    jw_kv_str(&w, "probeStatus", "ok");
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "error", NULL);
++
++    jw_raw(&w, ",");
++    jw_key(&w, "context");
++    jw_raw(&w, "{");
++    jw_kv_i64(&w, "requestedMajor", reqMajor);
++    jw_raw(&w, ",");
++    jw_kv_i64(&w, "requestedMinor", reqMinor);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "coreProfileRequested", reqMajor != 0);
++    jw_raw(&w, "}");
++
++    /* --- Strings -------------------------------------------------------- */
++    const char *vendor   = (const char *) gl.GetString(GL_VENDOR);
++    const char *rendererS= (const char *) gl.GetString(GL_RENDERER);
++    const char *version  = (const char *) gl.GetString(GL_VERSION);
++    const char *glsl     = (const char *) gl.GetString(GL_SHADING_LANGUAGE_VERSION);
++
++    LOG_I("GL_VENDOR=%s", vendor ? vendor : "(null)");
++    LOG_I("GL_RENDERER=%s", rendererS ? rendererS : "(null)");
++    LOG_I("GL_VERSION=%s", version ? version : "(null)");
++
++    jw_raw(&w, ",");
++    jw_key(&w, "strings");
++    jw_raw(&w, "{");
++    jw_kv_str_or_null(&w, "vendor", vendor);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "renderer", rendererS);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "version", version);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "glslVersion", glsl);
++    jw_raw(&w, "}");
++
++    int glMajor = 0, glMinor = 0;
++    if (version) sscanf(version, "%d.%d", &glMajor, &glMinor);
++    jw_raw(&w, ",");
++    jw_key(&w, "versionParsed");
++    jw_raw(&w, "{");
++    jw_kv_i64(&w, "major", glMajor);
++    jw_raw(&w, ",");
++    jw_kv_i64(&w, "minor", glMinor);
++    jw_raw(&w, "}");
++
++    /* --- Extensions ----------------------------------------------------- */
++    collect_extensions(&gl, &exts);
++
++    bool allRequired = true;
++    jw_raw(&w, ",");
++    jw_key(&w, "extensions");
++    jw_raw(&w, "{");
++    jw_key(&w, "required");
++    jw_raw(&w, "{");
++    for (size_t i = 0; i < ARRAY_LEN(REQUIRED_EXTENSIONS); i++) {
++        if (i) jw_raw(&w, ",");
++        bool present = has_ext(&exts, REQUIRED_EXTENSIONS[i]);
++        if (!present) allRequired = false;
++        jw_kv_bool(&w, REQUIRED_EXTENSIONS[i], present);
++    }
++    jw_raw(&w, "},");
++    jw_key(&w, "optional");
++    jw_raw(&w, "{");
++    for (size_t i = 0; i < ARRAY_LEN(OPTIONAL_EXTENSIONS); i++) {
++        if (i) jw_raw(&w, ",");
++        jw_kv_bool(&w, OPTIONAL_EXTENSIONS[i], has_ext(&exts, OPTIONAL_EXTENSIONS[i]));
++    }
++    jw_raw(&w, "},");
++    jw_kv_i64(&w, "totalCount", exts.count);
++    jw_raw(&w, "}");
++
++    /* --- Procs (secondary evidence; see file header) --------------------- */
++    jw_raw(&w, ",");
++    jw_key(&w, "procs");
++    jw_raw(&w, "{");
++    for (size_t i = 0; i < ARRAY_LEN(PROBED_PROCS); i++) {
++        if (i) jw_raw(&w, ",");
++        jw_kv_bool(&w, PROBED_PROCS[i], probe_gpa(&osm, mesaHandle, PROBED_PROCS[i]) != NULL);
++    }
++    jw_raw(&w, "}");
++
++    /* --- Limits ---------------------------------------------------------- */
++    GLint64 ssboMax = 0;
++    GLint ssboAlign = 0, computeInvocations = 0, computeSsboBlocks = 0;
++    GLint wgCount[3] = {0, 0, 0}, wgSize[3] = {0, 0, 0};
++
++    if (gl.GetInteger64v) gl.GetInteger64v(GL_MAX_SHADER_STORAGE_BLOCK_SIZE, &ssboMax);
++    if (gl.GetIntegerv) {
++        gl.GetIntegerv(GL_SHADER_STORAGE_BUFFER_OFFSET_ALIGNMENT, &ssboAlign);
++        gl.GetIntegerv(GL_MAX_COMPUTE_WORK_GROUP_INVOCATIONS, &computeInvocations);
++        gl.GetIntegerv(GL_MAX_COMPUTE_SHADER_STORAGE_BLOCKS, &computeSsboBlocks);
++    }
++    if (gl.GetIntegeri_v) {
++        for (GLuint i = 0; i < 3; i++) {
++            gl.GetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, i, &wgCount[i]);
++            gl.GetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_SIZE,  i, &wgSize[i]);
++        }
++    }
++
++    jw_raw(&w, ",");
++    jw_key(&w, "limits");
++    jw_raw(&w, "{");
++    jw_kv_i64(&w, "maxShaderStorageBlockSize", (int64_t) ssboMax);
++    jw_raw(&w, ",");
++    jw_kv_i64(&w, "shaderStorageBufferOffsetAlignment", ssboAlign);
++    jw_raw(&w, ",");
++    jw_kv_i64(&w, "maxComputeWorkGroupInvocations", computeInvocations);
++    jw_raw(&w, ",");
++    jw_kv_i64(&w, "maxComputeShaderStorageBlocks", computeSsboBlocks);
++    jw_raw(&w, ",");
++    jw_key(&w, "maxComputeWorkGroupCount");
++    jw_raw(&w, "[");
++    for (int i = 0; i < 3; i++) { if (i) jw_raw(&w, ","); char t[24]; snprintf(t, sizeof(t), "%d", wgCount[i]); jw_raw(&w, t); }
++    jw_raw(&w, "],");
++    jw_key(&w, "maxComputeWorkGroupSize");
++    jw_raw(&w, "[");
++    for (int i = 0; i < 3; i++) { if (i) jw_raw(&w, ","); char t[24]; snprintf(t, sizeof(t), "%d", wgSize[i]); jw_raw(&w, t); }
++    jw_raw(&w, "]");
++    jw_raw(&w, "}");
++
++    /* --- Shader compilation ---------------------------------------------- */
++    char vsLog[1024], csLog[1024];
++    GLuint vsTest = compile_shader(&gl, GL_VERTEX_SHADER, VS_460_DRAWID_SRC, vsLog, sizeof(vsLog));
++    GLuint csTest = compile_shader(&gl, GL_COMPUTE_SHADER, CS_430_SRC, csLog, sizeof(csLog));
++    bool vsOk = vsTest != 0, csOk = csTest != 0;
++    if (vsTest && gl.DeleteShader) gl.DeleteShader(vsTest);
++    if (csTest && gl.DeleteShader) gl.DeleteShader(csTest);
++
++    if (!vsOk) LOG_E("GLSL 460 vertex shader failed to compile: %s", vsLog);
++    if (!csOk) LOG_E("GLSL 430 compute shader failed to compile: %s", csLog);
++
++    jw_raw(&w, ",");
++    jw_key(&w, "shaders");
++    jw_raw(&w, "{");
++    jw_key(&w, "vertex460DrawId");
++    jw_raw(&w, "{");
++    jw_kv_bool(&w, "compiled", vsOk);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "log", vsOk ? NULL : vsLog);
++    jw_raw(&w, "},");
++    jw_key(&w, "compute430Indirect");
++    jw_raw(&w, "{");
++    jw_kv_bool(&w, "compiled", csOk);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "log", csOk ? NULL : csLog);
++    jw_raw(&w, "}");
++    jw_raw(&w, "}");
++
++    /* --- End-to-end draw test -------------------------------------------- */
++    draw_test_result draw = {0};
++    if (runDrawTest == JNI_TRUE) {
++        run_draw_test(env, &gl, &draw);
++    }
++    jw_raw(&w, ",");
++    jw_key(&w, "drawTest");
++    jw_raw(&w, "{");
++    jw_kv_bool(&w, "run", draw.run);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "passed", draw.passed);
++    jw_raw(&w, ",");
++    jw_kv_str_or_null(&w, "detail", draw.run ? draw.detail : NULL);
++    jw_raw(&w, "}");
++
++    /* --- Voxy verdict ----------------------------------------------------- */
++    /*
++     * Mirrors VoxyClient.systemSupported. The broken-depth-sampler self-test only
++     * runs on AMD/Radeon vendor strings, so under Zink (a Mesa vendor string) it
++     * is inert — recorded explicitly so the report explains itself.
++     */
++    bool vendorTriggersDepthCheck = false;
++    if (vendor) {
++        char lowered[256];
++        size_t n = strlen(vendor);
++        if (n >= sizeof(lowered)) n = sizeof(lowered) - 1;
++        for (size_t i = 0; i < n; i++) {
++            char c = vendor[i];
++            lowered[i] = (c >= 'A' && c <= 'Z') ? (char) (c - 'A' + 'a') : c;
++        }
++        lowered[n] = '\0';
++        vendorTriggersDepthCheck = strstr(lowered, "amd") || strstr(lowered, "radeon");
++    }
++
++    bool computeOk = has_ext(&exts, "GL_ARB_compute_shader") && csOk;
++    bool indirectParametersOk = has_ext(&exts, "GL_ARB_indirect_parameters");
++    bool supported = computeOk && indirectParametersOk && allRequired && vsOk;
++    if (draw.run && !draw.passed) supported = false;
++
++    jw_raw(&w, ",");
++    jw_key(&w, "voxy");
++    jw_raw(&w, "{");
++    jw_kv_bool(&w, "compute", computeOk);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "indirectParameters", indirectParametersOk);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "allRequiredExtensions", allRequired);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "depthSamplerSelfTestApplies", vendorTriggersDepthCheck);
++    jw_raw(&w, ",");
++    jw_kv_bool(&w, "supported", supported);
++    jw_raw(&w, "}");
++
++    LOG_I("Voxy verdict: %s", supported ? "SUPPORTED" : "NOT SUPPORTED");
++
++finish:
++    jw_raw(&w, "}");
++
++    if (ctx) {
++        if (osm.MakeCurrent) osm.MakeCurrent(NULL, NULL, GL_UNSIGNED_BYTE, 0, 0);
++        if (osm.DestroyContext) osm.DestroyContext(ctx);
++    }
++    ext_list_free(&exts);
++    free(fbBuffer);
++    /*
++     * The Mesa handle is intentionally left open: tearing down a Zink/Turnip
++     * stack mid-process has historically crashed on Adreno, and this process is
++     * short-lived by design.
++     */
++
++    jstring result = NULL;
++    if (jw_ok(&w)) {
++        result = (*env)->NewStringUTF(env, w.buf);
++    } else {
++        LOG_E("Ran out of memory building the probe report");
++        result = (*env)->NewStringUTF(env,
++            "{\"schemaVersion\":1,\"probeStatus\":\"error\",\"error\":\"out of memory\"}");
++    }
++
++    jw_free(&w);
++    free(driverDir);
++    free(driverLibName);
++    free(nativeDir);
++    free(cacheDir);
++    free(mesaLibName);
++    return result;
++}
+diff --git a/ZalithLauncher/src/main/jni/glprobe/jsonw.c b/ZalithLauncher/src/main/jni/glprobe/jsonw.c
+new file mode 100644
+index 0000000..ffd10db
+--- /dev/null
++++ b/ZalithLauncher/src/main/jni/glprobe/jsonw.c
+@@ -0,0 +1,144 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++#include "jsonw.h"
++
++#include <inttypes.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++void jw_init(json_writer *w) {
++    w->buf = NULL;
++    w->len = 0;
++    w->cap = 0;
++    w->oom = false;
++}
++
++void jw_free(json_writer *w) {
++    free(w->buf);
++    w->buf = NULL;
++    w->len = 0;
++    w->cap = 0;
++}
++
++bool jw_ok(const json_writer *w) {
++    return !w->oom && w->buf != NULL;
++}
++
++static bool jw_reserve(json_writer *w, size_t extra) {
++    if (w->oom) return false;
++    /* +1 keeps room for the NUL terminator. */
++    if (w->cap - w->len > extra) return true;
++
++    size_t want = w->cap ? w->cap : 1024;
++    while (want - w->len <= extra) {
++        if (want > SIZE_MAX / 2) {
++            w->oom = true;
++            return false;
++        }
++        want *= 2;
++    }
++
++    char *next = realloc(w->buf, want);
++    if (!next) {
++        w->oom = true;
++        return false;
++    }
++    w->buf = next;
++    w->cap = want;
++    return true;
++}
++
++void jw_raw(json_writer *w, const char *s) {
++    if (!s) return;
++    size_t n = strlen(s);
++    if (!jw_reserve(w, n)) return;
++    memcpy(w->buf + w->len, s, n);
++    w->len += n;
++    w->buf[w->len] = '\0';
++}
++
++void jw_str(json_writer *w, const char *s) {
++    if (!s) {
++        jw_raw(w, "null");
++        return;
++    }
++    jw_raw(w, "\"");
++    for (const unsigned char *p = (const unsigned char *) s; *p; p++) {
++        char esc[8];
++        const char *out = NULL;
++        size_t out_len = 0;
++
++        switch (*p) {
++            case '"':  out = "\\\""; out_len = 2; break;
++            case '\\': out = "\\\\"; out_len = 2; break;
++            case '\n': out = "\\n";  out_len = 2; break;
++            case '\r': out = "\\r";  out_len = 2; break;
++            case '\t': out = "\\t";  out_len = 2; break;
++            case '\b': out = "\\b";  out_len = 2; break;
++            case '\f': out = "\\f";  out_len = 2; break;
++            default:
++                if (*p < 0x20) {
++                    /* Driver info logs occasionally carry stray control bytes. */
++                    snprintf(esc, sizeof(esc), "\\u%04x", *p);
++                    out = esc;
++                    out_len = strlen(esc);
++                } else {
++                    esc[0] = (char) *p;
++                    out = esc;
++                    out_len = 1;
++                }
++                break;
++        }
++
++        if (!jw_reserve(w, out_len)) return;
++        memcpy(w->buf + w->len, out, out_len);
++        w->len += out_len;
++        w->buf[w->len] = '\0';
++    }
++    jw_raw(w, "\"");
++}
++
++void jw_key(json_writer *w, const char *key) {
++    jw_str(w, key);
++    jw_raw(w, ":");
++}
++
++void jw_kv_str(json_writer *w, const char *key, const char *value) {
++    jw_key(w, key);
++    jw_str(w, value);
++}
++
++void jw_kv_str_or_null(json_writer *w, const char *key, const char *value) {
++    jw_key(w, key);
++    if (value) jw_str(w, value);
++    else       jw_raw(w, "null");
++}
++
++void jw_kv_bool(json_writer *w, const char *key, bool value) {
++    jw_key(w, key);
++    jw_raw(w, value ? "true" : "false");
++}
++
++void jw_kv_i64(json_writer *w, const char *key, int64_t value) {
++    char tmp[32];
++    snprintf(tmp, sizeof(tmp), "%" PRId64, value);
++    jw_key(w, key);
++    jw_raw(w, tmp);
++}
+diff --git a/ZalithLauncher/src/main/jni/glprobe/jsonw.h b/ZalithLauncher/src/main/jni/glprobe/jsonw.h
+new file mode 100644
+index 0000000..c375461
+--- /dev/null
++++ b/ZalithLauncher/src/main/jni/glprobe/jsonw.h
+@@ -0,0 +1,62 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++/*
++ * Minimal append-only JSON writer for the GL probe.
++ *
++ * Deliberately tiny: the probe runs in a crash-prone process and must not pull
++ * in a JSON dependency. Callers are responsible for emitting structurally valid
++ * JSON; this only handles buffer growth and string escaping.
++ *
++ * Every writer tracks an out-of-memory flag. Once set, all further writes are
++ * dropped and jw_ok() reports failure, so a truncated buffer is never mistaken
++ * for a complete document.
++ */
++
++#ifndef ZL_GLPROBE_JSONW_H
++#define ZL_GLPROBE_JSONW_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++typedef struct {
++    char  *buf;
++    size_t len;
++    size_t cap;
++    bool   oom;
++} json_writer;
++
++void jw_init(json_writer *w);
++void jw_free(json_writer *w);
++bool jw_ok(const json_writer *w);
++
++/* Raw append; no escaping. Used for punctuation and literals. */
++void jw_raw(json_writer *w, const char *s);
++/* Appends a JSON string literal, including the surrounding quotes. NULL -> null. */
++void jw_str(json_writer *w, const char *s);
++/* "key":  — caller writes the value next. */
++void jw_key(json_writer *w, const char *key);
++
++void jw_kv_str(json_writer *w, const char *key, const char *value);
++void jw_kv_bool(json_writer *w, const char *key, bool value);
++void jw_kv_i64(json_writer *w, const char *key, int64_t value);
++/* Emits null when value is NULL, otherwise a string. */
++void jw_kv_str_or_null(json_writer *w, const char *key, const char *value);
++
++#endif /* ZL_GLPROBE_JSONW_H */
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
+new file mode 100644
+index 0000000..4413c9c
+--- /dev/null
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
+@@ -0,0 +1,249 @@
++/*
++ * Zalith Launcher 2
++ * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
++ *
++ * This program is free software: you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation, either version 3 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
++ * See the GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License
++ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0.txt>.
++ */
++
++package com.movtery.zalithlauncher.utils.device
++
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertFalse
++import org.junit.Assert.assertTrue
++import org.junit.Test
++
++/**
++ * 探测报告 JSON 的解析测试。
++ *
++ * 这里的样本必须与 `jni/glprobe/gl_probe.c` 的实际输出保持一致，
++ * 任何一方改动结构时，另一方都应同步更新，
++ * 并提升 `ZL_GLPROBE_SCHEMA_VERSION` / [GL_PROBE_SCHEMA_VERSION]。
++ */
++class GLProbeReportTest {
++
++    /** 一台通过全部检查的 Adreno 设备（Zink + Turnip）的完整报告 */
++    private val passingReport = """
++    {
++      "schemaVersion": 3,
++      "vulkan": {"turnipRequested": true, "turnipLoaded": true, "source": "turnip", "turnipFailure": null},
++      "vulkanDevice": {"usable": true, "deviceCount": 1, "name": "Turnip Adreno (TM) 750", "apiVersion": "1.3.274", "driverVersion": 1, "vendorID": 20803, "deviceID": 100729344, "failure": null},
++      "versionOverrideApplied": false,
++      "probeStatus": "ok",
++      "error": null,
++      "context": {"requestedMajor": 4, "requestedMinor": 6, "coreProfileRequested": true},
++      "strings": {
++        "vendor": "Mesa",
++        "renderer": "zink Vulkan 1.3(Turnip Adreno (TM) 750)",
++        "version": "4.6 (Core Profile) Mesa 23.0.4",
++        "glslVersion": "4.60"
++      },
++      "versionParsed": {"major": 4, "minor": 6},
++      "extensions": {
++        "required": {
++          "GL_ARB_indirect_parameters": true,
++          "GL_ARB_shader_draw_parameters": true,
++          "GL_ARB_buffer_storage": true,
++          "GL_ARB_direct_state_access": true,
++          "GL_ARB_compute_shader": true,
++          "GL_ARB_shader_image_load_store": true
++        },
++        "optional": {
++          "GL_ARB_sparse_buffer": false,
++          "GL_ARB_gpu_shader_int64": true,
++          "GL_KHR_shader_subgroup": true,
++          "GL_NV_mesh_shader": false,
++          "GL_NV_representative_fragment_test": false,
++          "GL_NVX_gpu_memory_info": false
++        },
++        "totalCount": 214
++      },
++      "procs": {
++        "glMultiDrawElementsIndirectCount": true,
++        "glMultiDrawElementsIndirectCountARB": true,
++        "glMultiDrawElementsIndirect": true,
++        "glDispatchComputeIndirect": true,
++        "glCreateBuffers": true,
++        "glNamedBufferStorage": true,
++        "glBindTextureUnit": true,
++        "glBufferStorage": true,
++        "glMemoryBarrier": true
++      },
++      "limits": {
++        "maxShaderStorageBlockSize": 134217728,
++        "shaderStorageBufferOffsetAlignment": 64,
++        "maxComputeWorkGroupInvocations": 1024,
++        "maxComputeShaderStorageBlocks": 16,
++        "maxComputeWorkGroupCount": [65535, 65535, 65535],
++        "maxComputeWorkGroupSize": [1024, 1024, 64]
++      },
++      "shaders": {
++        "vertex460DrawId": {"compiled": true, "log": null},
++        "compute430Indirect": {"compiled": true, "log": null}
++      },
++      "drawTest": {"run": true, "passed": true, "detail": "compute-generated MDIC draw verified"},
++      "voxy": {
++        "compute": true,
++        "indirectParameters": true,
++        "allRequiredExtensions": true,
++        "depthSamplerSelfTestApplies": false,
++        "supported": true
++      }
++    }
++    """.trimIndent()
++
++    @Test
++    fun `parses a passing Adreno report`() {
++        val report = decodeGLProbeReport(passingReport)
++
++        assertTrue(report.isSchemaCompatible)
++        assertTrue(report.hasContext)
++        assertTrue(report.voxy.supported)
++        assertEquals(4, report.versionParsed.major)
++        assertEquals(6, report.versionParsed.minor)
++        assertEquals("Mesa", report.strings.vendor)
++        assertTrue(report.vulkan.turnipLoaded)
++        assertTrue(report.isRepresentative)
++        assertTrue(report.missingRequiredExtensions.isEmpty())
++        assertEquals(134217728L, report.limits.maxShaderStorageBlockSize)
++        assertEquals(listOf(1024, 1024, 64), report.limits.maxComputeWorkGroupSize)
++        assertTrue(report.drawTest.passed)
++    }
++
++    @Test
++    fun `identifies the extension that blocks Voxy`() {
++        val report = decodeGLProbeReport(
++            passingReport
++                .replace("\"GL_ARB_indirect_parameters\": true", "\"GL_ARB_indirect_parameters\": false")
++                .replace("\"indirectParameters\": true", "\"indirectParameters\": false")
++                .replace("\"allRequiredExtensions\": true", "\"allRequiredExtensions\": false")
++                .replace("\"supported\": true", "\"supported\": false")
++        )
++
++        assertFalse(report.voxy.supported)
++        assertEquals(listOf("GL_ARB_indirect_parameters"), report.missingRequiredExtensions)
++    }
++
++    /**
++     * 探测器在任何失败路径上都必须输出结构合法的报告，
++     * UI 因此永远不需要处理 null。
++     */
++    @Test
++    fun `parses a minimal failure report`() {
++        val report = decodeGLProbeReport(
++            """
++            {
++              "schemaVersion": 3,
++              "vulkan": {"turnipRequested": true, "turnipLoaded": false, "source": "system"},
++              "versionOverrideApplied": false,
++              "probeStatus": "no_context",
++              "error": "could not create any OpenGL context through Zink"
++            }
++            """.trimIndent()
++        )
++
++        assertFalse(report.hasContext)
++        assertFalse(report.voxy.supported)
++        assertEquals("no_context", report.probeStatus)
++        assertEquals("could not create any OpenGL context through Zink", report.error)
++        // 缺失的分支应回落到默认值而不是抛出异常
++        assertEquals(0, report.versionParsed.major)
++        assertTrue(report.procs.isEmpty())
++        assertFalse(report.drawTest.run)
++    }
++
++    @Test
++    fun `parses the out-of-memory fallback emitted by the native probe`() {
++        val report = decodeGLProbeReport(
++            """{"schemaVersion":3,"probeStatus":"error","error":"out of memory"}"""
++        )
++
++        assertEquals("error", report.probeStatus)
++        assertFalse(report.hasContext)
++    }
++
++    /**
++     * 实测自 AYN Odin 3（Adreno 830）：Turnip 能加载，但枚举不到任何物理设备。
++     * 探测必须在此处停下并说明原因，而不是让 Zink 把进程带崩。
++     */
++    @Test
++    fun `parses the Adreno 830 turnip-without-device case`() {
++        val report = decodeGLProbeReport(
++            """
++            {
++              "schemaVersion": 3,
++              "vulkan": {
++                "turnipRequested": true, "turnipLoaded": true, "source": "turnip",
++                "turnipFailure": "no Vulkan physical device (VkResult -3, count 0)"
++              },
++              "vulkanDevice": {
++                "usable": false, "deviceCount": 0, "name": null, "apiVersion": null,
++                "driverVersion": 0, "vendorID": 0, "deviceID": 0,
++                "failure": "no Vulkan physical device (VkResult -3, count 0)"
++              },
++              "versionOverrideApplied": false,
++              "probeStatus": "no_vulkan_device",
++              "error": "the turnip Vulkan driver exposes no usable device (no Vulkan physical device (VkResult -3, count 0)); Zink cannot run on it"
++            }
++            """.trimIndent()
++        )
++
++        assertEquals("no_vulkan_device", report.probeStatus)
++        assertFalse(report.hasContext)
++        assertFalse(report.voxy.supported)
++        assertFalse(report.vulkanDevice.usable)
++        assertEquals(0, report.vulkanDevice.deviceCount)
++        // Turnip 确实加载了，失败发生在更后面 —— 这个区别决定了给用户的建议
++        assertTrue(report.vulkan.turnipLoaded)
++        assertTrue(report.vulkan.turnipFailure!!.contains("VkResult -3"))
++    }
++
++    /** 结构版本不匹配时必须能被检测到，而不是静默展示错位的字段 */
++    @Test
++    fun `flags an incompatible schema version`() {
++        val report = decodeGLProbeReport(
++            """{"schemaVersion":999,"probeStatus":"ok"}"""
++        )
++
++        assertFalse(report.isSchemaCompatible)
++    }
++
++    /**
++     * 驱动的 info log 里可能含有引号、换行与控制字符，
++     * jsonw.c 负责转义，这里验证解析端能还原。
++     */
++    @Test
++    fun `preserves escaped characters in shader info logs`() {
++        val report = decodeGLProbeReport(
++            """
++            {
++              "schemaVersion": 3,
++              "probeStatus": "ok",
++              "shaders": {
++                "vertex460DrawId": {
++                  "compiled": false,
++                  "log": "0:5(12): error: \"gl_DrawID\" undeclared\nline 2\ttabbed"
++                },
++                "compute430Indirect": {"compiled": true, "log": null}
++              }
++            }
++            """.trimIndent()
++        )
++
++        val log = report.shaders.vertex460DrawId.log
++        assertFalse(report.shaders.vertex460DrawId.compiled)
++        assertTrue(log!!.contains("\"gl_DrawID\" undeclared"))
++        assertTrue(log.contains("\n"))
++        assertTrue(log.contains("\t"))
++    }
++}

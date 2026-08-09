@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zink Env Tweaks</string>
+    <string name="renderer_config">{\"displayName\":\"Kopper Zink (env tunable)\",\"rendererId\":\"opengles3_desktopgl_zink_kopper\",\"rendererGLPath\":\"libglxshim.so\",\"rendererEGLPath\":\"libEGL_mesa.so\",\"dlopenLibPaths\":[],\"env\":[{\"type\":\"NormalEnv\",\"key\":\"LIBGL_ES\",\"value\":\"3\"},{\"type\":\"SelectableEnv\",\"key\":\"TU_DEBUG\",\"check\":true,\"items\":{\"defaultValue\":\"noubwc\",\"values\":[\"noubwc\",\"sysmem\",\"nolrz\",\"noubwc,sysmem\",\"noubwc,nolrz\",\"sysmem,nolrz\",\"startup\"]}},{\"type\":\"SelectableEnv\",\"key\":\"ZINK_DEBUG\",\"check\":false,\"items\":{\"defaultValue\":\"nofastclear\",\"values\":[\"nofastclear\",\"noreorder\",\"sync\",\"validation\"]}},{\"type\":\"CustomizableEnv\",\"key\":\"MESA_EXTENSION_OVERRIDE\",\"defaultValue\":\"\"}],\"minMCVer\":null,\"maxMCVer\":null}</string>
+</resources>

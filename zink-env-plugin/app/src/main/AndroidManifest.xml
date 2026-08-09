@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Renderer plugin (Zalith v2 plugin API) that re-exposes the launcher's own
+        built-in Kopper Zink stack with user-tunable environment variables.
+
+        It deliberately ships NO native libraries: RendererConfig.resolveNativePath()
+        only rewrites paths prefixed with "**|", so the bare names in the config
+        ("libglxshim.so", "libEGL_mesa.so") pass through untouched and resolve
+        against the launcher's nativeLibraryDir through LD_LIBRARY_PATH.
+
+        Purpose: Zalith exposes no way to set Mesa/Turnip environment variables,
+        which makes driver-level problems impossible to A/B test. This plugin
+        turns TU_DEBUG / ZINK_DEBUG into picker entries in the renderer settings.
+
+        Discovery requires an ACTION_MAIN activity plus the fclPlugin_V2
+        meta-data pointing at a string resource holding the JSON config.
+    -->
+
+    <application
+        android:label="@string/app_name"
+        android:hasCode="false"
+        android:allowBackup="false">
+
+        <meta-data
+            android:name="fclPlugin_V2"
+            android:resource="@string/renderer_config" />
+
+        <activity
+            android:name="android.app.Activity"
+            android:label="@string/app_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

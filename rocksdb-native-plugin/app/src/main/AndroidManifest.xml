@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!--
+        Native library plugin for Zalith Launcher 2 (FCL-compatible plugin format).
+
+        Discovery, from NativePluginManager.parseApkPlugin():
+          meta-data FCLNativePlugin = true   (boolean, required)
+          meta-data environment     = "..."  (string, REQUIRED even when empty; the
+                                              parser returns early if it is absent,
+                                              silently skipping the plugin)
+          meta-data des             = name shown in the launcher's plugin list
+        and it rejects anything with FLAG_SYSTEM set.
+
+        environment is a space separated list of KEY=VALUE entries which are appended
+        verbatim to the JVM command line (see LaunchArgs.getAllArgs), with
+        {nativeLibraryDir} expanded. RocksDB needs none: its own loader looks the
+        library up by name on java.library.path, and NativePluginManager.getPaths()
+        already puts this APK's nativeLibraryDir there. So this is deliberately empty.
+
+        The MAIN activity exists only so the package is enumerable by
+        queryIntentActivities(ACTION_MAIN); it points at the framework Activity class,
+        so the APK carries no code (android:hasCode="false").
+
+        extractNativeLibs must stay true: the libraries are dlopen'd by path out of
+        nativeLibraryDir, which is only populated when they are extracted at install.
+
+        The shipped libraries had their RUNPATH set to $ORIGIN with patchelf.
+        librocksdbjni.so has NEEDED entries for librocksdb.so, libsnappy.so, libbz2.so,
+        liblz4.so, libzstd.so and libc++_shared.so, and ships with no RUNPATH of its own.
+        The launcher puts native plugin directories on the JVM's library path but NOT in
+        the LD_LIBRARY_PATH environment variable (getRuntimeLibraryPath includes them,
+        getLibraryPath does not), so the dynamic linker would find librocksdbjni.so and
+        then fail to resolve its siblings sitting right next to it. $ORIGIN fixes that.
+        Same rule as the Mesa renderer plugin, see findings.md section 5.
+    -->
+
+    <application
+        android:label="RocksDB Natives (10.4.2)"
+        android:hasCode="false"
+        android:extractNativeLibs="true"
+        android:allowBackup="false">
+
+        <meta-data
+            android:name="FCLNativePlugin"
+            android:value="true" />
+
+        <meta-data
+            android:name="des"
+            android:value="RocksDB 10.4.2 (arm64) persistent storage for Voxy" />
+
+        <meta-data
+            android:name="environment"
+            android:value="" />
+
+        <activity
+            android:name="android.app.Activity"
+            android:label="RocksDB Natives (10.4.2)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>

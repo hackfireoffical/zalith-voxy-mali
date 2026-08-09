@@ -1,0 +1,37 @@
+diff --git a/src/util/u_gralloc/u_gralloc_fallback.c b/src/util/u_gralloc/u_gralloc_fallback.c
+index 44fb32d..ed864d7 100644
+--- a/src/util/u_gralloc/u_gralloc_fallback.c
++++ b/src/util/u_gralloc/u_gralloc_fallback.c
+@@ -16,6 +16,8 @@
+ 
+ #include <dlfcn.h>
+ #include <errno.h>
++#include <inttypes.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ struct fallback_gralloc {
+@@ -154,6 +156,23 @@ fallback_gralloc_get_buffer_info(struct u_gralloc *gralloc,
+       bool ubwc = hnd->handle->data[hnd->handle->numFds + 1] & 0x08000000;
+       out->modifier = ubwc ? DRM_FORMAT_MOD_QCOM_COMPRESSED : DRM_FORMAT_MOD_LINEAR;
+    }
++
++   /* The magic-word sniff above is a heuristic over a vendor-private handle
++    * layout; on a8xx it has not been confirmed to match. Log what we actually
++    * saw, and allow forcing LINEAR to test whether a wrong layout guess is
++    * what scrambles the presented image.
++    */
++   mesa_logi("fallback gralloc: numFds=%d numInts=%d magic=0x%08x flags=0x%08x "
++             "-> modifier=0x%" PRIx64,
++             hnd->handle->numFds, hnd->handle->numInts,
++             hnd->handle->numInts >= 1 ? hnd->handle->data[hnd->handle->numFds] : 0,
++             hnd->handle->numInts >= 2 ? hnd->handle->data[hnd->handle->numFds + 1] : 0,
++             (uint64_t)out->modifier);
++
++   if (getenv("FD_GRALLOC_FORCE_LINEAR")) {
++      out->modifier = DRM_FORMAT_MOD_LINEAR;
++      mesa_logi("fallback gralloc: FD_GRALLOC_FORCE_LINEAR -> modifier=LINEAR");
++   }
+ #endif
+ 
+    return 0;
