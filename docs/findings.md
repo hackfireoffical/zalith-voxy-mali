@@ -41,14 +41,16 @@ call and rethrows it as an unchecked `Exception`, so Voxy's own handler runs. Th
 Voxy release is now what runs on the device. Everything below is kept because the patched jar is
 still a useful fallback, and because the analysis is what the upstream report is built on.
 
-Worked around locally by patching the jar: `scripts/patch_voxy.py` repoints the `<clinit>`
+Worked around at the time by patching the jar directly — a script repointed the `<clinit>`
 exception-table entry **and** the matching `StackMapTable` frame from `java/lang/Exception` to
 `java/lang/Throwable`. Both edits are required — changing only the exception table yields
 `VerifyError: Stack map does not match the one at exception handler 104` at class load.
 Verified against the real Java 25 verifier (a deliberately-broken build reproduces the device
 failure exactly; the shipped build passes).
 
-Result: `voxy-0.2.18-beta-26.1.2-androidfix.jar` (original kept as `.disabled`).
+That produced a patched jar. **Neither the script nor the patched jar is in this repository**:
+Voxy is All-Rights-Reserved, so a modified copy must not be redistributed, and the mixin in §10
+replaces the approach entirely. The analysis is kept because it is the basis of the upstream report.
 
 ### 4.2 Turnip presents a tiled image on Adreno 830
 
@@ -403,8 +405,8 @@ Uncommitted, on top of `78bdf92`:
 | `docs/` | RECON, DEVICES, TURNIP_BUILD, GLPROBE_SCHEMA, this file |
 
 `build.gradle.kts` note: the debug keystore password is a repo secret. `-Pdebug_keystore_path=`
-lets you point at a locally generated keystore (`prebuilt/local_debug.jks`, password
-`localdebug`).
+lets you point at a locally generated keystore; generate one with `keytool` (see
+[building.md](building.md)). No keystore is committed here.
 
 Two upstream launcher bugs found while working here, both documented in `launcher-internals.md`:
 
@@ -489,8 +491,8 @@ Two decisions worth not re-litigating:
   read off the classpath. Output is release 21 so the mixin config can stay `JAVA_21`.
 
 Toolchain note: this machine has no system JDK and `sudo` needs a password, so Temurin 21 and 25
-were installed **user-locally in `~/.jdks`**, no root. `gradle.properties` points Gradle at 25 via
-`org.gradle.java.home`. This also unblocks building the launcher and the plugin APKs with Gradle
+were installed **user-locally**, no root, and are selected per build with `JAVA_HOME` so that no
+committed file hardcodes a path. This also unblocks building the launcher and the plugin APKs
 instead of the `aapt2`-by-hand route in §8.
 
 **Stage 2 — the persistent storage backend — is not started**, and it is what stands between this

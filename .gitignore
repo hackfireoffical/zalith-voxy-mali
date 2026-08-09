@@ -21,8 +21,9 @@
 **/jniLibs/**/*.so
 
 # ---------------------------------------------------------------------------
-# Third-party redistributions and secrets: Voxy's jar is not ours to ship, and
-# keystores do not belong in version control even throwaway ones.
+# Voxy is All-Rights-Reserved: no copy, patched or otherwise, may be committed
+# or redistributed. voxy-android-compat needs one to compile against, supplied
+# by the user. Keystores do not belong in version control either.
 # ---------------------------------------------------------------------------
 prebuilt/*.jar
 prebuilt/*.jks

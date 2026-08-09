@@ -34,9 +34,10 @@ The compiler must be **JDK 25**: Voxy 0.2.18 ships class file version 69, which 
 refuses to read off the classpath. The mod's own bytecode is emitted as release 21 so the mixin
 config can stay at `compatibilityLevel: JAVA_21`.
 
-This machine has no system JDK (JREs only) and `sudo` needs a password, so Gradle is pointed at a
-user-local Temurin in `~/.jdks` via `org.gradle.java.home` in `gradle.properties` — no root needed.
-Change that line if your JDK lives elsewhere.
+Select it with `JAVA_HOME=/path/to/jdk25 ./gradlew build`; no committed file hardcodes a JDK path.
+
+**Voxy is All-Rights-Reserved**, so no copy is vendored. Put the release in `../prebuilt/` or pass
+`-PvoxyJar=/path/to/voxy.jar`. It is `compileOnly` — needed to compile, never shipped.
 
 ## Status
 

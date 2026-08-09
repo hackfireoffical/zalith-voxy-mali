@@ -18,8 +18,8 @@ Every component, and the traps that cost time the first time round.
   compiler refuses to even read off the classpath.
 - **JDK 21** builds the APKs. The Android Gradle Plugin does not run on 25.
 
-Neither needs root. If your distribution has no JDK packages (or you would rather not install
-system-wide), drop Temurin into `~/.jdks` and point Gradle at it:
+Neither needs root. If your distribution has no JDK packages, or you would rather not install
+system-wide, unpack Temurin anywhere and select it per build with `JAVA_HOME`:
 
 ```sh
 mkdir -p ~/.jdks && cd ~/.jdks
@@ -27,17 +27,31 @@ curl -sL https://api.adoptium.net/v3/binary/latest/21/ga/linux/x64/jdk/hotspot/n
 curl -sL https://api.adoptium.net/v3/binary/latest/25/ga/linux/x64/jdk/hotspot/normal/eclipse | tar xz
 ```
 
-Each subproject's `gradle.properties` sets `org.gradle.java.home` accordingly. Adjust the paths if
-your JDKs live elsewhere — that line is the only thing tying the build to this machine.
+Then prefix the build commands below:
+
+```sh
+JAVA_HOME=~/.jdks/jdk-21.0.12+8 ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebug   # APKs
+JAVA_HOME=~/.jdks/jdk-25.0.4+7  ./gradlew build                                          # the mod
+```
+
+No committed file hardcodes a JDK path. If you prefer, put `org.gradle.java.home=...` in a
+`local.properties` (gitignored) instead of setting `JAVA_HOME` each time.
 
 ---
 
 ## voxy-android-compat (the Fabric mod)
 
+**You must supply a Voxy jar.** Voxy is All-Rights-Reserved, so no copy is vendored here. Drop the
+release into `prebuilt/` (gitignored) or pass its path explicitly:
+
 ```sh
 cd voxy-android-compat
-./gradlew build        # -> build/libs/voxy-android-compat-0.2.0.jar
+./gradlew build                              # picks up prebuilt/voxy-*.jar
+./gradlew build -PvoxyJar=/path/to/voxy.jar  # or point at it directly
+# -> build/libs/voxy-android-compat-0.2.0.jar
 ```
+
+It is a `compileOnly` dependency: needed to compile against Voxy's classes, never shipped.
 
 No fabric-loom, no Minecraft download, no mappings — every mixin target is a Voxy or LWJGL class.
 Dependencies are `compileOnly` (Mixin, LWJGL, Gson, and Voxy itself from `prebuilt/`); the game
@@ -180,8 +194,13 @@ Only needed for the GL capability probe, which is development tooling and not re
 ```sh
 cd ZalithLauncher2
 git apply ../patches/zalith-launcher-glprobe.diff
-./gradlew assembleDebug -Pdebug_keystore_path=../prebuilt/local_debug.jks
+keytool -genkeypair -keystore /tmp/debug.jks -alias movtery_zalith_debug \
+        -storepass localdebug -keypass localdebug -keyalg RSA -validity 3650 -dname CN=debug
+./gradlew assembleDebug -Pdebug_keystore_path=/tmp/debug.jks
 ```
 
-The real debug keystore password is a repo secret; `prebuilt/local_debug.jks` is a throwaway
-(alias `movtery_zalith_debug`, password `localdebug`).
+The launcher's real debug keystore password is a secret in its repository, hence the throwaway.
+None is committed here.
+
+⚠️ `patches/zalith-launcher-glprobe.diff` modifies GPL-3.0 code and is itself GPL-3.0-or-later,
+unlike the rest of this repository. Anything built from it inherits those terms.

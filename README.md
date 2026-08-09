@@ -64,10 +64,12 @@ Prebuilt APKs are not published yet — build them first with
 [docs/building.md](docs/building.md), or from each directory:
 
 ```sh
-cd turnip-plugin        && ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebug
-cd kopper-zink26-plugin && ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebug
-cd rocksdb-native-plugin&& ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebug
-cd voxy-android-compat  && ./gradlew build
+# APKs need JDK 21; the mod needs JDK 25 and a user-supplied Voxy jar in prebuilt/
+export ANDROID_HOME=$HOME/Android/Sdk
+for p in turnip-plugin kopper-zink26-plugin rocksdb-native-plugin; do
+  ( cd $p && JAVA_HOME=/path/to/jdk21 ./gradlew assembleDebug )
+done
+( cd voxy-android-compat && JAVA_HOME=/path/to/jdk25 ./gradlew build )
 ```
 
 ### 1. Install the three plugin APKs
@@ -224,6 +226,16 @@ These are development tools with paths hardcoded for the original author's setup
 
 ## Licence
 
-The build scripts, patches and the compatibility mod in this repository are MIT. The components they
-build and package keep their own licences — Mesa (MIT), RocksDB (Apache-2.0/GPL-2.0), Zalith
-Launcher 2 (GPL-3.0).
+The original work here — documentation, scripts, the plugin projects and the compatibility mod — is
+**MIT**; see [LICENSE](LICENSE). Two exceptions and one prohibition are worth knowing:
+
+- `patches/zalith-launcher-glprobe.diff` modifies Zalith Launcher 2 and is therefore
+  **GPL-3.0-or-later**, like the code it patches.
+- The plugin APKs package **Mesa** (MIT) and **RocksDB** via
+  [rocksdb-android](https://github.com/marykdb/rocksdb-android) (Apache-2.0). Full notices ship
+  inside each APK as `assets/THIRD-PARTY-NOTICES.txt` and are also in [licenses/](licenses/). The
+  RocksDB libraries are **modified** — RUNPATH set to `$ORIGIN` with patchelf, nothing else — as
+  stated in that notice.
+- **Voxy is All-Rights-Reserved and is never redistributed here.** `voxy-android-compat` contains no
+  Voxy code: it is a Mixin mod that modifies Voxy at runtime on your own machine, and needs a
+  user-supplied copy of Voxy to compile against. Get Voxy from its author.

@@ -33,11 +33,31 @@ dependencies {
     // Minecraft ships Gson; needed here only to type Voxy's Serialization.GSON.
     compileOnly("com.google.code.gson:gson:2.11.0")
 
-    // Voxy itself, to resolve the mixin targets. The patched jar is used only
-    // because it is the copy we keep; its class signatures are identical to the
-    // unpatched release, which is what this mod is meant to run against.
-    compileOnly(files("../prebuilt/voxy-0.2.18-beta-26.1.2-androidfix.jar"))
+    // Voxy itself, to resolve the mixin targets.
+    //
+    // Voxy is All-Rights-Reserved, so no copy is vendored here and none may be
+    // redistributed. Supply your own: drop voxy-0.2.18-beta*.jar into
+    // ../prebuilt/ (gitignored) or pass -PvoxyJar=/path/to/voxy.jar.
+    // compileOnly, so it is needed to compile and never shipped.
+    compileOnly(files(voxyJar))
 }
+
+/**
+ * Resolve the Voxy jar, preferring an explicit -PvoxyJar and otherwise taking
+ * whatever Voxy release is sitting in ../prebuilt/. Fails with an actionable
+ * message rather than a wall of "cannot find symbol".
+ */
+val voxyJar: File
+    get() {
+        (findProperty("voxyJar") as String?)?.let { return file(it) }
+        val found = file("../prebuilt").listFiles()
+            ?.firstOrNull { it.name.startsWith("voxy-") && it.name.endsWith(".jar") }
+        return found ?: throw GradleException(
+            "Voxy jar not found. Download Voxy 0.2.18-beta and put it in prebuilt/, " +
+            "or build with -PvoxyJar=/path/to/voxy.jar. It is not vendored because " +
+            "Voxy is All-Rights-Reserved."
+        )
+    }
 
 java {
     toolchain.languageVersion.set(JavaLanguageVersion.of(25))

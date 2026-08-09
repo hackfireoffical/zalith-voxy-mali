@@ -61,8 +61,8 @@ ANDROID_HOME=$HOME/Android/Sdk ./gradlew assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Needs a JDK (this machine keeps Temurin in `~/.jdks`; see `gradle.properties`). AGP does not run on
-JDK 25, so the APK builds use 21 while the compat mod uses 25.
+Needs **JDK 21** (`JAVA_HOME=/path/to/jdk21 ./gradlew ...`). AGP does not run on JDK 25, which is
+what the compat mod needs — see [../docs/building.md](../docs/building.md).
 
 ## Status
 
