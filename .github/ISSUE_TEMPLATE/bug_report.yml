@@ -9,11 +9,13 @@ body:
         Adreno 830, Android 15), so reports from other hardware are genuinely useful — including
         reports that it works.
 
-        ⚠️ **Do not paste raw `hs_err_pid*.log` files.** They embed the game's command line, which
-        contains a **live Minecraft access token** plus your username, UUID and XUID. Anyone who
-        reads it can act as your account until the token expires.
-        `scripts/collect-diagnostics.sh` strips those automatically. If you collect logs by hand,
-        delete everything after `--accessToken` yourself.
+        **Getting logs needs no PC.** When the game crashes, Zalith's error screen has a
+        **Share Logs** button — use that and attach the file here.
+
+        ⚠️ If you go looking in `Android/data` yourself: never share a raw `hs_err_pid*.log`. Those
+        embed the game's command line, which contains a **live Minecraft access token** plus your
+        username, UUID and XUID. Delete everything after `--accessToken` first. The files the
+        launcher shares are safe.
 
   - type: checkboxes
     id: preflight
@@ -110,9 +112,9 @@ body:
   - type: textarea
     id: diagnostics
     attributes:
-      label: Diagnostics archive
+      label: Logs
       description: |
-        Attach the zip from `scripts/collect-diagnostics.sh` by dragging it into this box.
-        Without adb, attach `logs/latest.log` instead and mention that you could not run the script.
+        Drag the file from the launcher's **Share Logs** button into this box. If you have adb and
+        a PC, `scripts/collect-diagnostics.sh` produces a fuller, credential-stripped archive.
     validations:
       required: false

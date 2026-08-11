@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Collect everything needed to diagnose a problem, into one redacted zip.
 #
+# MAINTAINER TOOL. It needs adb and a PC, so it is not what you ask a tester to
+# run -- point them at the launcher's "Share Logs" button on the crash screen
+# instead, which needs neither and shares files that carry no credentials.
+#
 # Usage:
 #   ./collect-diagnostics.sh                 # auto-detect the instance
 #   ./collect-diagnostics.sh "26.1.2 Fabric 0.19.2"

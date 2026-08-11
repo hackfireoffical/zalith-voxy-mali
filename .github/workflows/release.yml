@@ -1,0 +1,144 @@
+name: Release
+
+# Cuts a signed release from a tag.
+#
+# Two of the four artifacts build from a clean checkout; the two Mesa-derived
+# APKs need native libraries that are not in git, so they are pulled from the
+# `prebuilt-libs` release (scripts/prebuilt-libs.sh). Refresh those only when
+# Mesa is rebuilt.
+#
+# Voxy is fetched from Modrinth purely to compile against -- it is All-Rights-
+# Reserved and is never packaged or published by this workflow.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and sign, but do not create a release"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # JDK 25 must come first so JAVA_HOME ends up on 21 for the Android builds;
+      # the mod build is pointed at 25 explicitly via JAVA_HOME_25_X64.
+      - name: Set up JDK 25 (for the mod)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up JDK 21 (for the APKs)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install patchelf
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
+
+      - name: Fetch prebuilt Mesa libraries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/prebuilt-libs.sh fetch
+
+      - name: Fetch RocksDB libraries from Maven
+        run: ./scripts/fetch-rocksdb-libs.sh
+
+      - name: Fetch Voxy (compileOnly; not redistributed)
+        run: |
+          set -euo pipefail
+          url=$(curl -sSLf -H 'User-Agent: zalith-voxy-ci' \
+            'https://api.modrinth.com/v2/project/voxy/version?game_versions=%5B%2226.1.2%22%5D' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["files"][0]["url"])')
+          mkdir -p prebuilt
+          curl -sSLf -o "prebuilt/voxy.jar" "$url"
+          echo "fetched $url"
+
+      - name: Decode signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::SIGNING_KEYSTORE_B64 is not set; refusing to publish unsigned APKs"
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build and sign the plugin APKs
+        env:
+          SIGNING_KEYSTORE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          for p in turnip-plugin kopper-zink26-plugin rocksdb-native-plugin zink-env-plugin; do
+            ( cd "$p" && ./gradlew --no-daemon assembleRelease )
+          done
+
+      - name: Build the compatibility mod
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_25_X64 }}
+        run: cd voxy-android-compat && ./gradlew --no-daemon build
+
+      - name: Verify every APK is signed with the release key
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          fail=0
+          for apk in */app/build/outputs/apk/release/*-release.apk; do
+            out=$("$BT/apksigner" verify --print-certs "$apk" 2>/dev/null || true)
+            dn=$(echo "$out" | grep -m1 "certificate DN" || true)
+            echo "$apk"
+            echo "    ${dn:-NOT SIGNED}"
+            case "$dn" in
+              *"CN=zalith-voxy"*) ;;
+              *) echo "::error::$apk is not signed with the release key"; fail=1 ;;
+            esac
+          done
+          exit $fail
+
+      - name: Stage release artifacts
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp turnip-plugin/app/build/outputs/apk/release/app-release.apk         dist/turnip-plugin.apk
+          cp kopper-zink26-plugin/app/build/outputs/apk/release/app-release.apk  dist/kopper-zink26-plugin.apk
+          cp rocksdb-native-plugin/app/build/outputs/apk/release/app-release.apk dist/rocksdb-native-plugin.apk
+          cp zink-env-plugin/app/build/outputs/apk/release/app-release.apk       dist/zink-env-plugin.apk
+          cp voxy-android-compat/build/libs/voxy-android-compat-*.jar            dist/
+          ( cd dist && sha256sum ./* > SHA256SUMS && cat SHA256SUMS )
+
+      - name: Confirm no Voxy jar leaked into the artifacts
+        run: |
+          if ls dist | grep -iE '^voxy-[0-9]'; then
+            echo "::error::a Voxy release jar is staged for publication; Voxy is All-Rights-Reserved"
+            exit 1
+          fi
+          echo "ok: only our own artifacts are staged"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zalith-voxy-artifacts
+          path: dist/
+
+      - name: Create the GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/* \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" \
+            --generate-notes \
+            --notes-file .github/release-notes-preamble.md

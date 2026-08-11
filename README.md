@@ -207,33 +207,20 @@ setup; read before running.
 
 This has been verified on exactly **one** device. If yours behaves differently that is worth
 knowing — and so is it simply working, which is what turns "should work on Adreno 7xx/8xx" into
-something evidenced. There are two issue templates: **Bug report** and **Device report**.
+something evidenced. Two issue templates: **Bug report** and **Device report**.
 
-### ⚠️ Never upload a raw `hs_err_pid*.log`
+### Getting the logs — no PC needed
 
-The JVM writes the full game command line into its crash logs, and that command line contains a
-**live Minecraft access token**, plus your username, UUID and XUID:
+When the game crashes, Zalith's error screen has a **Share Logs** button. That hands the game log
+to the normal Android share sheet, so you can send it straight to a GitHub issue, a chat app or
+your own storage. That is the whole procedure.
 
-```
---username <name> --uuid <id> --accessToken eyJ… --xuid <id>
-```
-
-An access token is a credential — anyone who reads it can act as your account until it expires.
-This catches people out because the file looks like an ordinary crash dump.
-
-```sh
-scripts/collect-diagnostics.sh
-```
-
-collects the logs, device details, installed versions, per-world storage backends and shaderpack
-status into a single zip with those fields stripped, and refuses to finish if anything
-token-shaped survives. Collecting by hand is fine too — just delete everything after
-`--accessToken` before attaching, and note that `crash-reports/` and `logcat` can contain your
-username as well.
+Do not go hunting through `Android/data` with a file manager — Android 11 and later block access to
+it anyway, and the files you would find there are the ones with the caveat below.
 
 ### What actually helps
 
-Nearly every diagnosis in this project turned on three lines from `logs/latest.log`:
+Nearly every diagnosis in this project turned on three lines from the game log:
 
 ```
 OpenGL Renderer: …     ← which driver you are really on (look for MESA_TURNIP)
@@ -241,11 +228,26 @@ OpenGL Version:  …     ← desktop GL 4.6, or ES
 [VoxyRenderSystem]: …  ← whether Voxy started, and which pipeline
 ```
 
-If the game crashed to the launcher rather than showing a crash screen, the useful file is the
-newest `hs_err_pid*.log` — the collector picks it up and redacts it. The single most informative
-line in it is the `Problematic frame`, which names the library at fault.
+Plus your device and GPU, and which component versions you installed. The bug report template asks
+for exactly these.
 
----
+### ⚠️ One file to never share raw
+
+If someone asks you for an `hs_err_pid*.log` — the JVM's native crash dump — **strip the
+`--accessToken` line first**. Those files embed the game's full command line, which contains a
+**live Minecraft access token** along with your username, UUID and XUID. Anyone who reads it can
+act as your account until the token expires, and the file looks like an ordinary crash dump.
+
+The launcher does not offer these for sharing, and the logs it *does* share are safe: the game log
+has no token, and the launcher's own log prints `--accessToken` with the value withheld. So this
+only matters if you go looking.
+
+### For maintainers
+
+`scripts/collect-diagnostics.sh` gathers everything — logs, device details, installed versions,
+per-world storage backends, shaderpack Voxy support — into one zip with those fields stripped, and
+refuses to finish if anything token-shaped survives. It needs adb, so it is a maintainer tool
+rather than something to ask a tester for.
 
 ## Documentation
 
@@ -253,6 +255,7 @@ line in it is the `Problematic frame`, which names the library at fault.
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | How the stack fits together and why each piece exists |
 | [docs/building.md](docs/building.md) | Building every component from source, including the toolchain traps |
+| [docs/releasing.md](docs/releasing.md) | Cutting a signed release, and the keystore that must not be lost |
 | [docs/findings.md](docs/findings.md) | The nine blockers, how each was diagnosed and fixed. The reference for *why* anything here is the way it is |
 | [docs/open-points.md](docs/open-points.md) | What is unfinished, unmeasured or uncertain |
 | [docs/upstream-bugs.md](docs/upstream-bugs.md) | Bugs found in Voxy, Mesa and the launcher, with reproductions |

@@ -9,8 +9,7 @@ body:
         Adreno is an educated guess. Reports either way are useful, and successes are just as
         valuable as failures — they are what turns "should work" into "known to work".
 
-        ⚠️ If you attach crash logs, use `scripts/collect-diagnostics.sh`: raw `hs_err_pid*.log`
-        files contain a **live Minecraft access token**.
+        Logs come from the launcher's **Share Logs** button on the crash screen — no PC needed.
 
   - type: input
     id: device
