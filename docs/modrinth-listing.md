@@ -1,24 +1,12 @@
 # Modrinth listing
 
-Draft copy for the `voxy-android-compat` project page, plus the setup that makes publishing
-automatic afterwards.
+Copy for the `voxy-android-compat` project page.
 
-## Before anything: is this the right home?
-
-Two things to decide deliberately rather than discover later.
-
-- **The mod is useless alone.** It needs three plugin APKs that Modrinth cannot host. The page has
-  to lead with that or the reports will be "installed it, nothing happened".
-- **Voxy's author does not support this platform.** On
-  [voxy#600](https://github.com/MCRcortex/voxy/issues/600): *"pojav or anything like it is very very
-  very much not supported, nor will any support or help be given."* A listing whose entire purpose
-  is that platform may attract friction. That is not a reason to avoid publishing — it is a reason
-  to be scrupulous about not implying Voxy endorses or supports it.
-
-## One manual step
-
-Modrinth projects go through human moderation before being listed, so the first submission is
-yours. Create the project at <https://modrinth.com/dashboard/projects>:
+Modrinth projects are human-moderated, so the first submission is manual. Create it at
+<https://modrinth.com/dashboard/projects> with the fields below, then add `MODRINTH_TOKEN` as a
+repository **secret** (a Modrinth PAT with `create_version`) and `MODRINTH_PROJECT_ID` as a
+repository **variable**. The release workflow publishes every tagged version after that, and stays
+inert until the variable exists.
 
 | Field | Value |
 |---|---|
@@ -31,18 +19,37 @@ yours. Create the project at <https://modrinth.com/dashboard/projects>:
 | Source | `https://github.com/LXK-98/zalith-voxy` |
 | Issues | `https://github.com/LXK-98/zalith-voxy/issues` |
 
-Then, in the repository: add `MODRINTH_TOKEN` as a **secret** (a Modrinth PAT with
-`create_version`) and `MODRINTH_PROJECT_ID` as a **variable**. The workflow step is already written
-and stays inert until that variable exists.
+Only the mod jar is published here. The APKs stay on GitHub, and Voxy itself is never
+redistributed anywhere.
 
-## Draft description
+---
+
+## Description
 
 > ## Voxy Android Compat
 >
 > A small compatibility mod that lets [Voxy](https://modrinth.com/mod/voxy) run on **Android**,
 > under [Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2).
 >
-> ### ⚠️ This mod does nothing on its own
+> ---
+>
+> ### ⚠️ Do not ask Voxy or Zalith for support with this
+>
+> This is an unofficial, independent compatibility mod. It is **not affiliated with, endorsed by, or
+> supported by** either project.
+>
+> - **Voxy's author does not support PojavLauncher-family launchers**, including Zalith, and has
+>   said so explicitly. Do not open Voxy issues about Android, and do not ask for help there.
+> - **Zalith Launcher's maintainers did not build this stack** and are not responsible for it.
+>
+> If something goes wrong, bring it
+> [here](https://github.com/LXK-98/zalith-voxy/issues) — not to them. Please only report a problem
+> to Voxy or Zalith if you can reproduce it **without** this mod and its companion plugins
+> installed.
+>
+> ---
+>
+> ### This mod does nothing on its own
 >
 > Voxy needs desktop OpenGL 4.6, which Android does not have. Supplying it takes a whole graphics
 > stack, shipped as three companion APKs that Modrinth cannot host. **Install them from
@@ -54,8 +61,7 @@ and stays inert until that variable exists.
 >
 > ### What it fixes
 >
-> Two things that stop Voxy on Android, both in Voxy's own code and neither its author's
-> responsibility to support here:
+> Two things that stop Voxy on Android, both in Voxy's own code:
 >
 > - **`libc.so.6`** — Voxy loads the glibc library name, which does not exist on Android's Bionic.
 >   It means to tolerate the failure but catches `Exception` while the failure is an `Error`, so it
@@ -75,19 +81,3 @@ and stays inert until that variable exists.
 >
 > Tested on one device: AYN Odin 3, Adreno 830, Android 15. Everything else is unproven — reports
 > are welcome.
->
-> ### Not affiliated with Voxy
->
-> This is an independent compatibility mod. It contains no Voxy code and is not endorsed by or
-> supported by Voxy's author, who does not support PojavLauncher-family launchers. Please do not
-> take Android problems to Voxy's issue tracker; use
-> [this project's](https://github.com/LXK-98/zalith-voxy/issues) instead.
-
-## What publishing does automatically
-
-On a `v*` tag, after the GitHub release is built and signed, `mc-publish` uploads
-`voxy-android-compat-*.jar` as a **beta** version for Fabric / 26.1.2, declaring `voxy` as a
-required dependency, with a changelog pointing back at the GitHub release.
-
-Only the mod jar goes to Modrinth. The APKs stay on GitHub, and Voxy itself is never redistributed
-anywhere.
