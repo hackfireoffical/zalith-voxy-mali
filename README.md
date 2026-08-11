@@ -1,8 +1,9 @@
 # Voxy on Android
 
-Run [Voxy](https://modrinth.com/mod/voxy) — a level-of-detail renderer that draws terrain far beyond
-Minecraft's own render distance — on an Android phone or handheld, under
-[Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2).
+Run [Voxy](https://modrinth.com/mod/voxy) — the level-of-detail mod that draws terrain far beyond
+Minecraft's normal render distance — on an **Android** phone or handheld. Minecraft: Java Edition,
+on [Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2) (a PojavLauncher-family
+launcher), on Snapdragon/Adreno hardware.
 
 Voxy needs **desktop OpenGL 4.6**, which Android does not have. This project supplies it: a Mesa
 stack (Kopper Zink on Turnip) packaged as launcher plugins, plus a small compatibility mod and a
