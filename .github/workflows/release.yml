@@ -97,14 +97,21 @@ jobs:
           set -euo pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           fail=0
-          for apk in */app/build/outputs/apk/release/*-release.apk; do
-            out=$("$BT/apksigner" verify --print-certs "$apk" 2>/dev/null || true)
-            dn=$(echo "$out" | grep -m1 "certificate DN" || true)
-            echo "$apk"
-            echo "    ${dn:-NOT SIGNED}"
+          # Check by project, not by glob: an unsigned build is named
+          # app-release-unsigned.apk, so a glob for *-release.apk skips it
+          # silently and the step passes while shipping nothing.
+          for p in turnip-plugin kopper-zink26-plugin rocksdb-native-plugin zink-env-plugin; do
+            apk="$p/app/build/outputs/apk/release/app-release.apk"
+            if [ ! -f "$apk" ]; then
+              echo "::error::$p produced no signed APK"
+              ls -la "$p/app/build/outputs/apk/release/" || true
+              fail=1; continue
+            fi
+            dn=$("$BT/apksigner" verify --print-certs "$apk" 2>/dev/null | grep -m1 "certificate DN" || true)
+            echo "$p: ${dn:-NOT SIGNED}"
             case "$dn" in
               *"CN=zalith-voxy"*) ;;
-              *) echo "::error::$apk is not signed with the release key"; fail=1 ;;
+              *) echo "::error::$p is not signed with the release key"; fail=1 ;;
             esac
           done
           exit $fail
