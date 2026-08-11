@@ -51,7 +51,10 @@ val voxyJar: File
     get() {
         (findProperty("voxyJar") as String?)?.let { return file(it) }
         val found = file("../prebuilt").listFiles()
-            ?.firstOrNull { it.name.startsWith("voxy-") && it.name.endsWith(".jar") }
+            ?.firstOrNull {
+                it.name.startsWith("voxy") && it.name.endsWith(".jar") &&
+                    !it.name.contains("android-compat")   // never pick our own output
+            }
         return found ?: throw GradleException(
             "Voxy jar not found. Download Voxy 0.2.18-beta and put it in prebuilt/, " +
             "or build with -PvoxyJar=/path/to/voxy.jar. It is not vendored because " +

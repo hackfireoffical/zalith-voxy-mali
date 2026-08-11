@@ -61,8 +61,9 @@ jobs:
             'https://api.modrinth.com/v2/project/voxy/version?game_versions=%5B%2226.1.2%22%5D' \
             | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["files"][0]["url"])')
           mkdir -p prebuilt
-          curl -sSLf -o "prebuilt/voxy.jar" "$url"
-          echo "fetched $url"
+          # Keep the upstream filename so the build log names the exact version used.
+          curl -sSLf -O --output-dir prebuilt "$url"
+          ls -la prebuilt/
 
       - name: Decode signing keystore
         env:
