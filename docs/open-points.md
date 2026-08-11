@@ -43,6 +43,14 @@ the fork forward, neither of which is small.
   verified. This is the obvious first lever if the growth rate becomes a problem, and it is a
   five-minute check.
 
+## Diagnostics are in place but the collector is not fully tested
+
+`scripts/collect-diagnostics.sh` was written against this project's own failure history and its
+redaction is verified against a real `hs_err` log, but it has **never been run end to end** — the
+device was disconnected when it was written. First real bug report will exercise it. Its
+instance auto-detection (newest directory under `versions/`) is the part most likely to be wrong on
+someone else's setup.
+
 ## Only one device has ever run this
 
 Adreno 830 on Android 15, one handheld. Other Adreno 7xx/8xx parts are plausible but unproven — and

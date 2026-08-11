@@ -1,0 +1,118 @@
+name: Bug report
+description: Something crashes, renders wrong, or does not start
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. This has only ever been verified on **one device** (AYN Odin 3,
+        Adreno 830, Android 15), so reports from other hardware are genuinely useful — including
+        reports that it works.
+
+        ⚠️ **Do not paste raw `hs_err_pid*.log` files.** They embed the game's command line, which
+        contains a **live Minecraft access token** plus your username, UUID and XUID. Anyone who
+        reads it can act as your account until the token expires.
+        `scripts/collect-diagnostics.sh` strips those automatically. If you collect logs by hand,
+        delete everything after `--accessToken` yourself.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before reporting
+      description: These four account for most problems. Please confirm you have checked them.
+      options:
+        - label: "Launcher setting **Prefer system Vulkan driver** is OFF"
+          required: true
+        - label: "Sodium is exactly **0.9.1+mc26.1.2** (Voxy pins this; a newer or older one breaks it)"
+          required: true
+        - label: "All three plugin APKs are installed, and `voxy-android-compat` is in `mods/`"
+          required: true
+        - label: "If using shaders: the shaderpack contains Voxy programs (`unzip -l pack.zip | grep -i voxy`)"
+          required: false
+
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: Model, SoC and GPU. The GPU is the part that matters most.
+      placeholder: "AYN Odin 3 / Snapdragon 8 Elite (SM8750) / Adreno 830"
+    validations:
+      required: true
+
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: "15 (API 35)"
+    validations:
+      required: true
+
+  - type: input
+    id: launcher
+    attributes:
+      label: Zalith Launcher 2 version
+      placeholder: "2.4.10"
+    validations:
+      required: true
+
+  - type: textarea
+    id: components
+    attributes:
+      label: Installed components and versions
+      description: From the launcher's plugin list, or `packages.txt` in the diagnostics zip.
+      placeholder: |
+        turnip-plugin           Mesa 26.1.6
+        kopper-zink26-plugin    Mesa 25.0.7 fork (norp)
+        rocksdb-native-plugin   RocksDB 10.4.2
+        voxy-android-compat     0.2.0
+        Voxy                    0.2.18-beta
+        Iris                    1.11.3+mc26.1.2   (or: not installed)
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: glstring
+    attributes:
+      label: Graphics stack lines from the game log
+      description: >
+        From `logs/latest.log`. These three lines identify the driver, the GL version and whether
+        Voxy started — they narrow most problems down immediately. If the game never got this far,
+        say so.
+      placeholder: |
+        OpenGL Renderer: zink Vulkan 1.4(Adreno (TM) 830 (MESA_TURNIP))
+        OpenGL Version:  4.6 (Compatibility Profile) Mesa 25.0.7
+        [VoxyRenderSystem]: Voxy render system created ... using pipeline 'NormalRenderPipeline'
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you expected, what happened instead. Screenshots help for anything visual.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: reproducible
+    attributes:
+      label: How reproducible is it?
+      options:
+        - Every time
+        - Often
+        - Happened once
+        - Only under specific conditions (describe above)
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics archive
+      description: |
+        Attach the zip from `scripts/collect-diagnostics.sh` by dragging it into this box.
+        Without adb, attach `logs/latest.log` instead and mention that you could not run the script.
+    validations:
+      required: false

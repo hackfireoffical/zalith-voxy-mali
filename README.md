@@ -193,11 +193,57 @@ several GB per world, and expect faster growth with the world-gen mod installed.
 
 | Script | Purpose |
 |---|---|
+| [`scripts/collect-diagnostics.sh`](scripts/collect-diagnostics.sh) | Collect everything needed for a bug report into one **redacted** zip |
 | [`scripts/fix_voxy_storage.sh`](scripts/fix_voxy_storage.sh) | Audit (`--list`) and repair the storage backend of existing worlds and servers |
 | [`scripts/testloop.sh`](scripts/testloop.sh) | Configure, launch, screenshot and pull logs in one command |
 | [`scripts/deploy_rocksdb_test.sh`](scripts/deploy_rocksdb_test.sh) | Deploy the RocksDB stack and verify it loaded |
 
-These are development tools with paths hardcoded for the original author's setup; read before running.
+Apart from the collector, these are development tools with paths assuming the original author's
+setup; read before running.
+
+---
+
+## Reporting a problem
+
+This has been verified on exactly **one** device. If yours behaves differently that is worth
+knowing — and so is it simply working, which is what turns "should work on Adreno 7xx/8xx" into
+something evidenced. There are two issue templates: **Bug report** and **Device report**.
+
+### ⚠️ Never upload a raw `hs_err_pid*.log`
+
+The JVM writes the full game command line into its crash logs, and that command line contains a
+**live Minecraft access token**, plus your username, UUID and XUID:
+
+```
+--username <name> --uuid <id> --accessToken eyJ… --xuid <id>
+```
+
+An access token is a credential — anyone who reads it can act as your account until it expires.
+This catches people out because the file looks like an ordinary crash dump.
+
+```sh
+scripts/collect-diagnostics.sh
+```
+
+collects the logs, device details, installed versions, per-world storage backends and shaderpack
+status into a single zip with those fields stripped, and refuses to finish if anything
+token-shaped survives. Collecting by hand is fine too — just delete everything after
+`--accessToken` before attaching, and note that `crash-reports/` and `logcat` can contain your
+username as well.
+
+### What actually helps
+
+Nearly every diagnosis in this project turned on three lines from `logs/latest.log`:
+
+```
+OpenGL Renderer: …     ← which driver you are really on (look for MESA_TURNIP)
+OpenGL Version:  …     ← desktop GL 4.6, or ES
+[VoxyRenderSystem]: …  ← whether Voxy started, and which pipeline
+```
+
+If the game crashed to the launcher rather than showing a crash screen, the useful file is the
+newest `hs_err_pid*.log` — the collector picks it up and redacts it. The single most informative
+line in it is the `Problematic frame`, which names the library at fault.
 
 ---
 

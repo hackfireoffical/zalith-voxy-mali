@@ -1,0 +1,72 @@
+name: Device report (it worked / it did not)
+description: Report whether the stack runs on your device, so the tested-hardware list can grow
+labels: ["device-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Only **one** device has ever been verified: AYN Odin 3, Adreno 830, Android 15. Every other
+        Adreno is an educated guess. Reports either way are useful, and successes are just as
+        valuable as failures — they are what turns "should work" into "known to work".
+
+        ⚠️ If you attach crash logs, use `scripts/collect-diagnostics.sh`: raw `hs_err_pid*.log`
+        files contain a **live Minecraft access token**.
+
+  - type: input
+    id: device
+    attributes:
+      label: Device / SoC / GPU
+      placeholder: "Retroid Pocket 5 / Snapdragon 865 / Adreno 650"
+    validations:
+      required: true
+
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+      placeholder: "13 (API 33)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works — LODs render
+        - Starts, but LODs do not render
+        - Renders incorrectly (tiling, black screen, corruption)
+        - Crashes
+        - Will not start at all
+    validations:
+      required: true
+
+  - type: textarea
+    id: glstring
+    attributes:
+      label: The OpenGL Renderer / Version lines from the game log
+      placeholder: |
+        OpenGL Renderer: zink Vulkan 1.4(Adreno (TM) 650 (MESA_TURNIP))
+        OpenGL Version:  4.6 (Compatibility Profile) Mesa 25.0.7
+      render: text
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: lodtest
+    attributes:
+      label: LOD check
+      description: >
+        The only reliable test. Set vanilla render distance to 2 (32 blocks). If terrain still
+        reaches the horizon, Voxy is drawing it. A screenshot at render distance 32 proves nothing.
+      options:
+        - label: "Terrain still reaches the horizon at render distance 2"
+          required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Performance impressions, oddities, whether shaders worked, storage growth.
+    validations:
+      required: false

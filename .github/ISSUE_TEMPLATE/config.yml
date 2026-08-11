@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Voxy itself
+    url: https://github.com/MCRcortex/voxy/issues
+    about: Bugs in Voxy's rendering or storage that are not specific to this Android stack. Note that the Voxy author does not support PojavLauncher-family launchers.
+  - name: Zalith Launcher 2
+    url: https://github.com/ZalithLauncher/ZalithLauncher2/issues
+    about: Bugs in the launcher itself — installing versions, accounts, controls, plugin discovery.
+  - name: Setup help
+    url: https://github.com/LXK-98/zalith-voxy#troubleshooting
+    about: The troubleshooting table maps each symptom to its cause. Please read it before opening an issue.
