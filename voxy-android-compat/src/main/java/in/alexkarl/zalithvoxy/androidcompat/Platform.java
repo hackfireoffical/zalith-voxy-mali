@@ -1,4 +1,4 @@
-package com.zalithvoxy.androidcompat;
+package in.alexkarl.zalithvoxy.androidcompat;
 
 /**
  * Is this actually Android?

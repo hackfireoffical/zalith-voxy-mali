@@ -58,3 +58,4 @@ loop-out/
 .idea/
 *.iml
 .DS_Store
+bin/

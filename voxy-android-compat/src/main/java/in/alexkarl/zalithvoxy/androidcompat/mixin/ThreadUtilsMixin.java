@@ -1,4 +1,4 @@
-package com.zalithvoxy.androidcompat.mixin;
+package in.alexkarl.zalithvoxy.androidcompat.mixin;
 
 import org.lwjgl.system.APIUtil;
 import org.lwjgl.system.SharedLibrary;

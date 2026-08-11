@@ -1,10 +1,10 @@
-package com.zalithvoxy.androidcompat.mixin;
+package in.alexkarl.zalithvoxy.androidcompat.mixin;
 
 import java.nio.file.Path;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
-import com.zalithvoxy.androidcompat.Platform;
+import in.alexkarl.zalithvoxy.androidcompat.Platform;
 import me.cortex.voxy.common.StorageConfigUtil;
 import me.cortex.voxy.common.config.Serialization;
 import org.spongepowered.asm.mixin.Mixin;
@@ -56,7 +56,7 @@ import org.spongepowered.asm.mixin.injection.Redirect;
  *
  * <p><b>Android only.</b> Off Android this redirect defers to Voxy's own default, because there
  * nothing is broken and overriding it would only lose the ZSTD compression layer. See
- * {@link com.zalithvoxy.androidcompat.Platform}.
+ * {@link in.alexkarl.zalithvoxy.androidcompat.Platform}.
  */
 @Mixin(targets = "me.cortex.voxy.client.VoxyClientInstance", remap = false)
 public class VoxyClientInstanceMixin {

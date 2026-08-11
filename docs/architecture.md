@@ -66,6 +66,27 @@ this side, not an upstream driver bug: with the gralloc metadata backends compil
 Turnip `DRM_FORMAT_MOD_INVALID` for the window buffers, so Turnip picked its own tiled layout while
 the display scanned them out linear.
 
+## Package naming
+
+The plugin APKs use `in.alexkarl.zalithvoxy.<role>.<name>` — the reverse of `alexkarl.in`, a domain
+this project controls:
+
+| Component | Package |
+|---|---|
+| Turnip driver | `in.alexkarl.zalithvoxy.driver.turnip` |
+| Kopper Zink renderer | `in.alexkarl.zalithvoxy.renderer.kopperzink` |
+| RocksDB natives | `in.alexkarl.zalithvoxy.nativeplugin.rocksdb` |
+| Zink env (debug aid) | `in.alexkarl.zalithvoxy.renderer.zinkenv` |
+
+⚠️ These were originally `com.movtery.zalithlauncher.*`, copied from the launcher's own plugin
+examples. That is **the launcher author's namespace**, and using it implied they published these
+and risked an ID collision with anything they might ship. Renamed before the first release, which
+was the last moment it was free: **the package name is the plugin ID** that goes in
+`version.config`, so changing it later would strand every existing install with no upgrade path.
+
+The `26` was dropped from `kopperzink26` at the same time — the renderer is built from the Mesa
+**25.0.7** fork, so the name was simply wrong.
+
 ## Environment
 
 For a **v1** renderer plugin the launcher skips its own Mesa environment block, so the plugin must

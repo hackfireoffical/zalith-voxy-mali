@@ -38,11 +38,11 @@ val signingPassword: String? = secret("SIGNING_STORE_PASSWORD")
 val canSign: Boolean = signingKeystore != null && !signingPassword.isNullOrEmpty()
 
 android {
-    namespace = "com.movtery.zalithlauncher.renderer.zinkenv"
+    namespace = "in.alexkarl.zalithvoxy.renderer.zinkenv"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.movtery.zalithlauncher.renderer.zinkenv"
+        applicationId = "in.alexkarl.zalithvoxy.renderer.zinkenv"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

@@ -72,6 +72,22 @@ done
 ( cd voxy-android-compat && JAVA_HOME=/path/to/jdk25 ./gradlew build )
 ```
 
+### 0. If you used a pre-release build
+
+Package IDs changed from `com.movtery.zalithlauncher.*` to `in.alexkarl.zalithvoxy.*` before the
+first release — the old ones sat in the launcher author's namespace, which was never ours to use.
+Android treats the new IDs as different apps, so uninstall the old ones first or you will have both
+listed in the plugin picker:
+
+```sh
+adb uninstall com.movtery.zalithlauncher.driver.turnip
+adb uninstall com.movtery.zalithlauncher.renderer.kopperzink26
+adb uninstall com.movtery.zalithlauncher.nativeplugin.rocksdb
+adb uninstall com.movtery.zalithlauncher.renderer.zinkenv
+```
+
+Then re-select the renderer and driver in step 3 — `version.config` still names the old IDs.
+
 ### 1. Install the three plugin APKs
 
 ```sh
@@ -105,8 +121,8 @@ Equivalently, edit `version.config` in the instance directory:
 
 ```json
 {
-  "renderer": "com.movtery.zalithlauncher.renderer.kopperzink26",
-  "driver": "com.movtery.zalithlauncher.driver.turnip",
+  "renderer": "in.alexkarl.zalithvoxy.renderer.kopperzink",
+  "driver": "in.alexkarl.zalithvoxy.driver.turnip",
   "graphicsApi": "OPENGL"
 }
 ```

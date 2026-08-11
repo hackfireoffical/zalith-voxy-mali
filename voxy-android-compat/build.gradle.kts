@@ -17,7 +17,7 @@ plugins {
  * ever needs to touch a Minecraft class, this has to move to loom.
  */
 
-group = "com.zalithvoxy"
+group = "in.alexkarl.zalithvoxy"
 version = "0.2.0"
 
 repositories {

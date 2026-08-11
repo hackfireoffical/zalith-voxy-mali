@@ -44,11 +44,11 @@ val signingPassword: String? = secret("SIGNING_STORE_PASSWORD")
 val canSign: Boolean = signingKeystore != null && !signingPassword.isNullOrEmpty()
 
 android {
-    namespace = "com.movtery.zalithlauncher.renderer.kopperzink26"
+    namespace = "in.alexkarl.zalithvoxy.renderer.kopperzink"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.movtery.zalithlauncher.renderer.kopperzink26"
+        applicationId = "in.alexkarl.zalithvoxy.renderer.kopperzink"
         minSdk = 26
         targetSdk = 35
         versionCode = 26_01_08

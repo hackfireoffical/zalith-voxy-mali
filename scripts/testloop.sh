@@ -14,8 +14,8 @@
 #
 # Renderer ids are plugin package names, or the built-in UUID:
 #   builtin   0fa435e2-46df-45c9-906c-b29606aaef00   (Kopper Zink, Mesa 23)
-#   mesa26    com.movtery.zalithlauncher.renderer.kopperzink26
-#   envtune   com.movtery.zalithlauncher.renderer.zinkenv
+#   mesa26    in.alexkarl.zalithvoxy.renderer.kopperzink
+#   envtune   in.alexkarl.zalithvoxy.renderer.zinkenv
 #   mobilegl  com.fcl.plugin.mobileglues
 set -uo pipefail
 
@@ -28,7 +28,7 @@ CFG="$VER/ZalithLauncher/version.config"
 # them; an older default pointed into a /tmp session scratchpad that is long
 # gone. Override with OUT= for a throwaway run. loop-out/ is gitignored.
 OUT="${OUT:-$(dirname "$(readlink -f "$0")")/../loop-out}"
-TURNIP=com.movtery.zalithlauncher.driver.turnip
+TURNIP=in.alexkarl.zalithvoxy.driver.turnip
 LAUNCH_TAP="1616 979"   # Launch button, main screen, 1920x1080 landscape
 
 mkdir -p "$OUT"
@@ -36,8 +36,8 @@ mkdir -p "$OUT"
 resolve() {  # friendly name -> id
   case "$1" in
     builtin)  echo "0fa435e2-46df-45c9-906c-b29606aaef00" ;;
-    mesa26)   echo "com.movtery.zalithlauncher.renderer.kopperzink26" ;;
-    envtune)  echo "com.movtery.zalithlauncher.renderer.zinkenv" ;;
+    mesa26)   echo "in.alexkarl.zalithvoxy.renderer.kopperzink" ;;
+    envtune)  echo "in.alexkarl.zalithvoxy.renderer.zinkenv" ;;
     mobilegl) echo "com.fcl.plugin.mobileglues" ;;
     *)        echo "$1" ;;
   esac

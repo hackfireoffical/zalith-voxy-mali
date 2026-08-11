@@ -149,7 +149,7 @@ mechanism — no launcher code changes, no side-loading of files into the app:
 ```
 discovered 2 driver(s):
   id=default turnip                             name=Turnip                isLauncher=true
-  id=com.movtery.zalithlauncher.driver.turnip   name=Turnip (Mesa 26.1.6)  isLauncher=false
+  id=in.alexkarl.zalithvoxy.driver.turnip   name=Turnip (Mesa 26.1.6)  isLauncher=false
 
 Probing via driver plugin: Turnip (Mesa 26.1.6)
   vulkan.source   = turnip

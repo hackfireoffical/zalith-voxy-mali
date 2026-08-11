@@ -100,10 +100,10 @@ echo "collecting installed packages..."
 {
   echo "# Launcher and plugin packages"
   for pkg in "$PKG" \
-             com.movtery.zalithlauncher.driver.turnip \
-             com.movtery.zalithlauncher.renderer.kopperzink26 \
-             com.movtery.zalithlauncher.nativeplugin.rocksdb \
-             com.movtery.zalithlauncher.renderer.zinkenv; do
+             in.alexkarl.zalithvoxy.driver.turnip \
+             in.alexkarl.zalithvoxy.renderer.kopperzink \
+             in.alexkarl.zalithvoxy.nativeplugin.rocksdb \
+             in.alexkarl.zalithvoxy.renderer.zinkenv; do
     v="$(adb shell "dumpsys package $pkg 2>/dev/null | grep -m1 versionName" | tr -d '\r' | sed 's/^ *//')"
     if [ -n "$v" ]; then printf '%-58s %s\n' "$pkg" "$v"
     else                 printf '%-58s NOT INSTALLED\n' "$pkg"; fi

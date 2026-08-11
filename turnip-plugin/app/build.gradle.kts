@@ -45,11 +45,11 @@ val signingPassword: String? = secret("SIGNING_STORE_PASSWORD")
 val canSign: Boolean = signingKeystore != null && !signingPassword.isNullOrEmpty()
 
 android {
-    namespace = "com.movtery.zalithlauncher.driver.turnip"
+    namespace = "in.alexkarl.zalithvoxy.driver.turnip"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.movtery.zalithlauncher.driver.turnip"
+        applicationId = "in.alexkarl.zalithvoxy.driver.turnip"
         minSdk = 26
         targetSdk = 35
         versionCode = 26_01_06

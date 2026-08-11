@@ -48,11 +48,11 @@ val signingPassword: String? = secret("SIGNING_STORE_PASSWORD")
 val canSign: Boolean = signingKeystore != null && !signingPassword.isNullOrEmpty()
 
 android {
-    namespace = "com.movtery.zalithlauncher.nativeplugin.rocksdb"
+    namespace = "in.alexkarl.zalithvoxy.nativeplugin.rocksdb"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.movtery.zalithlauncher.nativeplugin.rocksdb"
+        applicationId = "in.alexkarl.zalithvoxy.nativeplugin.rocksdb"
         minSdk = 26
         targetSdk = 35
         // Tracks the upstream RocksDB version these libraries were built from.
