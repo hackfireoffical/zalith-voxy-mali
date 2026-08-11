@@ -122,10 +122,15 @@ like `--set-rpath`.
 
 Built from **upstream** Mesa; only the Vulkan side is needed.
 
+The meson cross-file is [`patches/cross-android-aarch64.ini`](../patches/cross-android-aarch64.ini);
+substitute your NDK path into it first.
+
 ```sh
 git clone --depth 1 --branch mesa-26.1.6 https://gitlab.freedesktop.org/mesa/mesa.git
 cd mesa
 git apply ../patches/mesa-26.1.6-gralloc-force-linear.diff
+NDK=$HOME/Android/Sdk/ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64
+sed "s|@NDK@|$NDK|" ../patches/cross-android-aarch64.ini > cross-android-aarch64.ini
 
 meson setup build-android --cross-file cross-android-aarch64.ini \
   -Dplatforms=android -Dplatform-sdk-version=30 -Dandroid-stub=true \
@@ -152,10 +157,17 @@ More detail, including how the driver plugin is packaged: [turnip-build.md](turn
 Built from the **AngelAuraMC / Swung0x48 fork**, branch `25.0-kopper-android` — *not* upstream Mesa.
 [architecture.md](architecture.md) explains why upstream cannot work.
 
+Same cross-file, but the fork additionally needs the `pkgconfig` line pointing at an Android
+libdrm build — Mesa 25 has no libdrm wrap fallback, so configuration fails without it. Uncomment it
+and substitute both paths.
+
 ```sh
 cd aamc-prebuilt/swung-mesa
 git apply ../../patches/mesa-fork-25.0-my-patches.diff
 export PATH=<repo>/tools/bin:$PATH        # glslangValidator
+NDK=$HOME/Android/Sdk/ndk/<version>/toolchains/llvm/prebuilt/linux-x86_64
+sed -e "s|@NDK@|$NDK|" -e "s|@LIBDRM@|<repo>/libdrm-android|" -e 's|^# pkgconfig|pkgconfig|' \
+    ../../patches/cross-android-aarch64.ini > cross-android-aarch64.ini
 
 meson setup build-android --cross-file cross-android-aarch64.ini \
   -Dplatforms=android -Dplatform-sdk-version=30 -Dandroid-stub=true \
@@ -186,6 +198,15 @@ Then copy both into `kopper-zink26-plugin/app/src/main/jniLibs/arm64-v8a/` and
   -1 falls through to the fallback cleanly. Also ship `libcutils.so`.
 
 ---
+
+### A note on the working trees
+
+If you are looking at the author's own checkouts rather than fresh clones: `mesa/` also carries
+edits to `src/egl/main/eglcurrent.h` and `src/gallium/drivers/zink/zink_screen.c`, left over from
+an abandoned attempt to port the Kopper Android patches to upstream Mesa 26 (see
+[findings.md](findings.md) §5). They are **not** part of any shipped build — the Turnip build
+compiles neither file — and they are deliberately not in `patches/`. A fresh Mesa clone plus
+`mesa-26.1.6-gralloc-force-linear.diff` reproduces the shipped driver.
 
 ## The launcher (optional)
 

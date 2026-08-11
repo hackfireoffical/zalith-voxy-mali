@@ -17,6 +17,19 @@ background: how the stack works, how it was arrived at, and what is still open.
 | [turnip-build.md](turnip-build.md) | You are building or packaging Turnip specifically |
 | [glprobe-schema.md](glprobe-schema.md) | You are working with the GL capability probe's output |
 
+## Maintainer scripts
+
+| Script | Purpose |
+|---|---|
+| [`../scripts/collect-diagnostics.sh`](../scripts/collect-diagnostics.sh) | Everything needed for a bug report in one **credential-redacted** zip. Needs adb; testers should use the launcher's Share Logs button instead |
+| [`../scripts/fix_voxy_storage.sh`](../scripts/fix_voxy_storage.sh) | Audit (`--list`) and repair the storage backend of existing worlds and servers |
+| [`../scripts/prebuilt-libs.sh`](../scripts/prebuilt-libs.sh) | Move the Mesa libraries in and out of the `prebuilt-libs` release |
+| [`../scripts/fetch-rocksdb-libs.sh`](../scripts/fetch-rocksdb-libs.sh) | Fetch RocksDB's Android libraries from Maven and apply the `$ORIGIN` RUNPATH |
+| [`../scripts/testloop.sh`](../scripts/testloop.sh) | Configure, launch, screenshot and pull logs in one command |
+| [`../scripts/deploy_rocksdb_test.sh`](../scripts/deploy_rocksdb_test.sh) | Deploy the RocksDB stack and verify it loaded |
+
+These assume adb and, in places, the original author's paths. Read before running.
+
 ## Three things worth knowing before trusting anything here
 
 - **The GL capability probe renders offscreen.** It proves draw correctness, not that anything

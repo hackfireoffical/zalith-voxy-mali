@@ -20,6 +20,11 @@ native library plugin that fix the places where Voxy assumes it is running on a 
   <img src="docs/images/rocksdb-persistent-lod.png" width="49%" alt="Voxy LOD vista">
 </p>
 
+### ➡️ [How to install it](#install)
+
+Everything is done on the phone or handheld itself — download the files, tap to install, pick two
+settings in the launcher. No PC required.
+
 ---
 
 ## Will this work on my device?
@@ -40,19 +45,17 @@ device's gralloc reports buffer layout.
 
 ## The parts
 
-Five pieces install onto the device. Three are APKs (Android will not load a native library from a
-mod jar — it has to come from an installed package), and two are ordinary Minecraft mods.
+Four pieces, all in the release. Three are apps rather than mods, because Android will only load a
+graphics driver from an installed package — it cannot load one out of a Minecraft mod.
 
-| Part | Kind | What it does | Required? |
-|---|---|---|---|
-| [`turnip-plugin/`](turnip-plugin/) | driver APK | Mesa **Turnip**, the open Vulkan driver for Adreno. Patched so it stops presenting a scrambled image on Adreno 8xx. | **yes** |
-| [`kopper-zink26-plugin/`](kopper-zink26-plugin/) | renderer APK | **Kopper Zink** — desktop OpenGL 4.6 translated to Vulkan. Carries the environment the whole stack needs. | **yes** |
-| [`rocksdb-native-plugin/`](rocksdb-native-plugin/) | native APK | RocksDB's Android arm64 libraries, so Voxy can store LODs on disk instead of in RAM. | **yes** |
-| [`voxy-android-compat/`](voxy-android-compat/) | Fabric mod | Two mixins: survives Voxy's missing `libc.so.6`, and makes new worlds default to a storage backend that exists on Android. | **yes** |
-| [`zink-env-plugin/`](zink-env-plugin/) | renderer APK | Exposes `TU_DEBUG`/`ZINK_DEBUG` as UI pickers. Debugging aid only. | no |
+| File | What it does |
+|---|---|
+| `turnip-plugin.apk` | **Turnip** — the graphics driver that talks to your Adreno GPU |
+| `kopper-zink26-plugin.apk` | **Kopper Zink** — turns desktop OpenGL 4.6 into something the driver understands. This is the piece Voxy actually needs |
+| `rocksdb-native-plugin.apk` | Lets Voxy save its terrain data to disk. Without it, worlds crash after a minute or two |
+| `voxy-android-compat-<version>.jar` | The Minecraft mod. Fixes two places where Voxy assumes it is on a PC |
 
-Plus the ordinary mods you install yourself: **Fabric API**, **Sodium 0.9.1**, **Voxy 0.2.18**, and
-optionally **Iris**, **Lithium**, and **Voxy World Gen V2**.
+`zink-env-plugin.apk` is also in the release; it is a debugging aid and you do not need it.
 
 Why each part exists, and what breaks without it, is in [docs/architecture.md](docs/architecture.md).
 
@@ -60,78 +63,60 @@ Why each part exists, and what breaks without it, is in [docs/architecture.md](d
 
 ## Install
 
-Download the APKs and the mod jar from the
-[latest release](https://github.com/LXK-98/zalith-voxy/releases/latest) — they are signed, and
-`SHA256SUMS` is published alongside them. The mod is also on Modrinth as
-[Voxy Android Compatibility](https://modrinth.com/project/voxy-android-compatibility).
+Do all of this on the device. You need about **10 minutes** and roughly **8 GB free**.
 
-To build from source instead, see [docs/building.md](docs/building.md).
+### 1. Get the files
 
-### 0. If you used a pre-release build
+From the [latest release](https://github.com/LXK-98/zalith-voxy/releases/latest), download:
 
-Package IDs changed from `com.movtery.zalithlauncher.*` to `in.alexkarl.zalithvoxy.*` before the
-first release — the old ones sat in the launcher author's namespace, which was never ours to use.
-Android treats the new IDs as different apps, so uninstall the old ones first or you will have both
-listed in the plugin picker:
+| File | What it is |
+|---|---|
+| `turnip-plugin.apk` | graphics driver |
+| `kopper-zink26-plugin.apk` | desktop OpenGL renderer |
+| `rocksdb-native-plugin.apk` | storage support |
+| `voxy-android-compat-<version>.jar` | the Minecraft mod |
 
-```sh
-adb uninstall com.movtery.zalithlauncher.driver.turnip
-adb uninstall com.movtery.zalithlauncher.renderer.kopperzink26
-adb uninstall com.movtery.zalithlauncher.nativeplugin.rocksdb
-adb uninstall com.movtery.zalithlauncher.renderer.zinkenv
-```
+### 2. Install the three APKs
 
-Then re-select the renderer and driver in step 3 — `version.config` still names the old IDs.
+Tap each one. Android will ask you to allow installing from your browser or file manager the first
+time — that is normal for apps not from the Play Store.
 
-### 1. Install the three plugin APKs
+They will not appear in your app drawer as anything you open. They exist so the launcher can find
+them, and it does so automatically.
 
-```sh
-adb install -r turnip-plugin/app/build/outputs/apk/debug/app-debug.apk
-adb install -r kopper-zink26-plugin/app/build/outputs/apk/debug/app-debug.apk
-adb install -r rocksdb-native-plugin/app/build/outputs/apk/debug/app-debug.apk
-```
+### 3. Set up the Minecraft instance
 
-They appear in Zalith's launcher plugin list once installed. Nothing else is needed to register
-them.
+In Zalith Launcher 2, create a **Minecraft 26.1.2** instance with **Fabric 0.19.2**, then add these
+mods to it:
 
-### 2. Set up the Minecraft instance
-
-Create a **26.1.2 + Fabric 0.19.2** instance in the launcher, then put these in its `mods/`:
-
-| Mod | Version | Note |
+| Mod | Version | Where |
 |---|---|---|
-| Fabric API | 0.148.2+26.1.2 | |
-| Sodium | **0.9.1+mc26.1.2** | Voxy pins this exactly — do not substitute |
-| Voxy | 0.2.18-beta | the **stock** release; no patched jar needed |
-| `voxy-android-compat` | 0.2.0 | from `voxy-android-compat/build/libs/` |
-| Iris | **1.11.3+mc26.1.2** | optional, for shaders — older Iris will not resolve |
-| Lithium, Voxy World Gen V2 | any matching | optional |
+| Fabric API | 0.148.2+26.1.2 | [Modrinth](https://modrinth.com/mod/fabric-api) |
+| Sodium | **0.9.1+mc26.1.2** — this exact version | [Modrinth](https://modrinth.com/mod/sodium) |
+| Voxy | 0.2.18-beta | [Modrinth](https://modrinth.com/mod/voxy) |
+| Voxy Android Compatibility | latest | [Modrinth](https://modrinth.com/project/voxy-android-compatibility) or the release above |
 
-### 3. Point the instance at the renderer and driver
+Optional: **Iris** (`1.11.3+mc26.1.2` or newer) for shaders, **Lithium**, **Voxy World Gen V2**.
 
-In the launcher, for that version: **Renderer** → "Kopper Zink (Mesa 25.0.7 fork)", **Driver** →
-"Turnip", **Graphics API** → **OpenGL** (never Vulkan; Voxy is GL-only).
+> **Sodium must be exactly 0.9.1.** Voxy requires that version and refuses to start with any other,
+> which shows up as the game closing during startup.
 
-Equivalently, edit `version.config` in the instance directory:
+### 4. Point the instance at the renderer and driver
 
-```json
-{
-  "renderer": "in.alexkarl.zalithvoxy.renderer.kopperzink",
-  "driver": "in.alexkarl.zalithvoxy.driver.turnip",
-  "graphicsApi": "OPENGL"
-}
-```
+In the launcher, open the settings for that Minecraft version and set:
 
-### 4. Check one launcher setting
+- **Renderer** → Kopper Zink (Mesa 25.0.7 fork)
+- **Driver** → Turnip
+- **Graphics API** → OpenGL
 
-**Global settings → "Prefer system Vulkan driver" must be OFF.** If it is on, the game runs on
-Qualcomm's proprietary Vulkan driver, whose shader compiler segfaults on Voxy's shaders. This
-setting is applied independently of the renderer plugin, so it can silently override everything
-above.
+### 5. Turn off one global setting
 
-That's it. Launch the game and enter a world.
+In the launcher's **global settings**, make sure **"Prefer system Vulkan driver" is OFF**.
 
----
+> This one catches everybody. It is applied separately from the renderer setting, so leaving it on
+> quietly overrides everything above and the game will crash when you enter a world.
+
+That's it — launch the game and enter a world.
 
 ## Verify it worked
 
@@ -188,29 +173,18 @@ several GB per world, and expect faster growth with the world-gen mod installed.
 
 ## Troubleshooting
 
-| Symptom | Cause | Fix |
-|---|---|---|
-| Scrambled image, 64×16 pixel blocks | Turnip got no buffer layout from gralloc | Use this project's Turnip build; it sets `FD_GRALLOC_FORCE_LINEAR=1`. [§4.5](docs/findings.md) |
-| Black screen, game otherwise responsive | Renders but never presents | The renderer plugin needs the Kopper Android present path — use this project's build. [§5](docs/findings.md) |
-| Crash on startup, `UnsatisfiedLinkError: libc.so.6` | Voxy assumes glibc | Install `voxy-android-compat`. [§4.1](docs/findings.md) |
-| Stuck loading bar, or stuck "saving world" on a server | Voxy defaulted to RocksDB with no natives | Install `rocksdb-native-plugin` **and** `voxy-android-compat`. [§4.3/§4.7](docs/findings.md) |
-| Crash after 1–2 minutes, "insufficient memory" with RAM free | Storage backend is `Memory`; mapping table exhausted | `scripts/fix_voxy_storage.sh` — worlds created earlier keep their old config. [§4.8](docs/findings.md) |
-| Crash a few frames after world load with a shaderpack | Zink renderpass-tracking bug | `ZINK_DEBUG=norp`, already set in the renderer plugin. [§4.9](docs/findings.md) |
-| `GL_OUT_OF_MEMORY`, 4 GiB buffer request | Voxy sizes its geometry buffer from what the driver advertises | `ZINK_MAX_SSBO_SIZE_MB=128`, already set. [§4.4](docs/findings.md) |
-| Iris refuses to load, mod resolution error | Iris/Sodium version triangle | Iris **1.11.3+**; do not downgrade Sodium, Voxy pins it. [§12](docs/findings.md) |
-| LODs vanish when shaders are on | Shaderpack has no Voxy support | See [Shaders](#shaders) |
-
-### Helper scripts
-
-| Script | Purpose |
+| What you see | What to do |
 |---|---|
-| [`scripts/collect-diagnostics.sh`](scripts/collect-diagnostics.sh) | Collect everything needed for a bug report into one **redacted** zip |
-| [`scripts/fix_voxy_storage.sh`](scripts/fix_voxy_storage.sh) | Audit (`--list`) and repair the storage backend of existing worlds and servers |
-| [`scripts/testloop.sh`](scripts/testloop.sh) | Configure, launch, screenshot and pull logs in one command |
-| [`scripts/deploy_rocksdb_test.sh`](scripts/deploy_rocksdb_test.sh) | Deploy the RocksDB stack and verify it loaded |
+| Game closes during startup | Check Sodium is exactly **0.9.1+mc26.1.2**, and that `voxy-android-compat` is in the mods folder |
+| Stuck loading bar, or stuck on "saving world" joining a server | `rocksdb-native-plugin.apk` is missing — install it. If the world was created before you installed it, see below |
+| Crash a minute or two after entering a world, with memory free | An older world is still using the temporary storage backend. Easiest fix is a fresh world; otherwise ask on the issue tracker |
+| Crash when entering a world | **"Prefer system Vulkan driver"** is probably on in global settings — turn it off |
+| Scrambled or tiled image, or a black screen | The renderer or driver plugin is not the one from this project. Re-check the Renderer and Driver settings for that Minecraft version |
+| Iris will not load, "incompatible mods" | Use Iris **1.11.3+mc26.1.2** or newer. Do **not** downgrade Sodium — Voxy requires 0.9.1 |
+| LODs vanish when shaders are on | Your shaderpack has no Voxy support — see [Shaders](#shaders) |
 
-Apart from the collector, these are development tools with paths assuming the original author's
-setup; read before running.
+Every one of these has a longer technical explanation in [docs/findings.md](docs/findings.md),
+including how it was diagnosed and why the fix is what it is.
 
 ---
 
@@ -252,13 +226,6 @@ act as your account until the token expires, and the file looks like an ordinary
 The launcher does not offer these for sharing, and the logs it *does* share are safe: the game log
 has no token, and the launcher's own log prints `--accessToken` with the value withheld. So this
 only matters if you go looking.
-
-### For maintainers
-
-`scripts/collect-diagnostics.sh` gathers everything — logs, device details, installed versions,
-per-world storage backends, shaderpack Voxy support — into one zip with those fields stripped, and
-refuses to finish if anything token-shaped survives. It needs adb, so it is a maintainer tool
-rather than something to ask a tester for.
 
 ## Documentation
 
