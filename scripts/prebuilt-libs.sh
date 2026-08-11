@@ -48,8 +48,34 @@ cmd_check() {
 cmd_publish() {
   cmd_check || { echo "Refusing to publish: build the libraries first (docs/building.md)." >&2; exit 1; }
   local tmp; tmp="$(mktemp -d)"
-  tar -czf "$tmp/turnip-arm64-v8a.tar.gz"      -C "$TURNIP_DIR" "${TURNIP_LIBS[@]}"
-  tar -czf "$tmp/kopper-zink-arm64-v8a.tar.gz" -C "$ZINK_DIR"   "${ZINK_LIBS[@]}"
+  # Mesa is MIT, and the licence has to travel with the binaries -- these
+  # tarballs are published, so a pointer elsewhere is not good enough.
+  local stage="$tmp/stage"; mkdir -p "$stage/turnip" "$stage/zink"
+  for l in "${TURNIP_LIBS[@]}"; do cp "$TURNIP_DIR/$l" "$stage/turnip/"; done
+  for l in "${ZINK_LIBS[@]}";   do cp "$ZINK_DIR/$l"   "$stage/zink/";   done
+  cp "$ROOT/licenses/MIT-Mesa.txt" "$stage/turnip/LICENSE-Mesa.txt"
+  cp "$ROOT/licenses/MIT-Mesa.txt" "$stage/zink/LICENSE-Mesa.txt"
+  cat > "$stage/turnip/README.txt" <<'EOF'
+Mesa Turnip (Vulkan driver for Adreno), built for Android arm64-v8a.
+
+Built from upstream Mesa with patches/mesa-26.1.6-gralloc-force-linear.diff.
+Licence: MIT, see LICENSE-Mesa.txt. Individual Mesa files may carry other
+licences; consult each source file's SPDX identifier upstream.
+
+Source and build instructions: https://github.com/LXK-98/zalith-voxy
+EOF
+  cat > "$stage/zink/README.txt" <<'EOF'
+Mesa Kopper Zink (desktop OpenGL over Vulkan), built for Android arm64-v8a.
+
+Built from the AngelAuraMC / Swung0x48 Mesa fork, branch 25.0-kopper-android,
+with patches/mesa-fork-25.0-my-patches.diff. RUNPATH set to $ORIGIN.
+libhardware.so is NOT Mesa: it is a stub built from patches/hardware_stub.c.
+Licence: MIT, see LICENSE-Mesa.txt.
+
+Source and build instructions: https://github.com/LXK-98/zalith-voxy
+EOF
+  tar -czf "$tmp/turnip-arm64-v8a.tar.gz"      -C "$stage/turnip" .
+  tar -czf "$tmp/kopper-zink-arm64-v8a.tar.gz" -C "$stage/zink"   .
   ( cd "$tmp" && sha256sum ./*.tar.gz > SHA256SUMS )
 
   if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
@@ -74,8 +100,14 @@ cmd_fetch() {
      --pattern '*.tar.gz' --pattern 'SHA256SUMS'
   ( cd "$tmp" && sha256sum -c SHA256SUMS ) || { echo "checksum mismatch" >&2; exit 1; }
   mkdir -p "$TURNIP_DIR" "$ZINK_DIR"
-  tar -xzf "$tmp/turnip-arm64-v8a.tar.gz"      -C "$TURNIP_DIR"
-  tar -xzf "$tmp/kopper-zink-arm64-v8a.tar.gz" -C "$ZINK_DIR"
+  # Unpack to a staging dir and copy only the libraries across: the tarballs
+  # also carry LICENSE/README text for whoever downloads them directly, and
+  # those must not end up in jniLibs, which is an APK packaging input.
+  mkdir -p "$tmp/x/turnip" "$tmp/x/zink"
+  tar -xzf "$tmp/turnip-arm64-v8a.tar.gz"      -C "$tmp/x/turnip"
+  tar -xzf "$tmp/kopper-zink-arm64-v8a.tar.gz" -C "$tmp/x/zink"
+  for l in "${TURNIP_LIBS[@]}"; do cp "$tmp/x/turnip/$l" "$TURNIP_DIR/"; done
+  for l in "${ZINK_LIBS[@]}";   do cp "$tmp/x/zink/$l"   "$ZINK_DIR/";   done
   rm -rf "$tmp"
   cmd_check
 }

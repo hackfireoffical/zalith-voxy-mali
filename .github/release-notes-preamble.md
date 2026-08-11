@@ -23,7 +23,9 @@ Everything else is an educated guess. Reports either way are welcome — there i
 | `voxy-android-compat-*.jar` | Minecraft mod, into the instance's `mods/` |
 | `zink-env-plugin.apk` | optional, debugging aid |
 
-Verify downloads against `SHA256SUMS`.
+Verify downloads against `SHA256SUMS`. The mod is also on Modrinth as
+[Voxy Android Compatibility](https://modrinth.com/project/voxy-android-compatibility); the APKs are
+only here, since Modrinth cannot host them.
 
 Not included, install yourself: **Fabric API**, **Sodium 0.9.1+mc26.1.2** (Voxy pins this exactly),
 **Voxy 0.2.18-beta**, and optionally Iris 1.11.3+ and Lithium.

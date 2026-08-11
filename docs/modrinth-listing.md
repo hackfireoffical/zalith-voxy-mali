@@ -1,17 +1,20 @@
 # Modrinth listing
 
-Copy for the `voxy-android-compat` project page.
+Copy for the [`voxy-android-compatibility`](https://modrinth.com/project/voxy-android-compatibility)
+project page.
 
-Modrinth projects are human-moderated, so the first submission is manual. Create it at
-<https://modrinth.com/dashboard/projects> with the fields below, then add `MODRINTH_TOKEN` as a
-repository **secret** (a Modrinth PAT with `create_version`) and `MODRINTH_PROJECT_ID` as a
-repository **variable**. The release workflow publishes every tagged version after that, and stays
-inert until the variable exists.
+Modrinth projects are human-moderated, so the first submission is manual — create it with the
+fields below and upload the jar from the GitHub release.
+
+To automate later versions, add `MODRINTH_TOKEN` as a repository **secret** (a Modrinth PAT with
+`create_version`) and `MODRINTH_PROJECT_ID` as a repository **variable**. The release workflow then
+publishes every tagged version; it stays inert until that variable exists, so nothing breaks in the
+meantime.
 
 | Field | Value |
 |---|---|
-| Name | Voxy Android Compat |
-| Slug | `voxy-android-compat` |
+| Name | Voxy Android Compatibility |
+| Slug | `voxy-android-compatibility` |
 | Summary | Makes Voxy work on Android under Zalith Launcher 2. Requires companion plugin APKs. |
 | Categories | Optimization, Utility |
 | Environment | Client-side required, server-side unsupported |
@@ -26,7 +29,7 @@ redistributed anywhere.
 
 ## Description
 
-> ## Voxy Android Compat
+> ## Voxy Android Compatibility
 >
 > A small compatibility mod that lets [Voxy](https://modrinth.com/mod/voxy) run on **Android**,
 > under [Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2).

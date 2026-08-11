@@ -60,17 +60,12 @@ Why each part exists, and what breaks without it, is in [docs/architecture.md](d
 
 ## Install
 
-Prebuilt APKs are not published yet — build them first with
-[docs/building.md](docs/building.md), or from each directory:
+Download the APKs and the mod jar from the
+[latest release](https://github.com/LXK-98/zalith-voxy/releases/latest) — they are signed, and
+`SHA256SUMS` is published alongside them. The mod is also on Modrinth as
+[Voxy Android Compatibility](https://modrinth.com/project/voxy-android-compatibility).
 
-```sh
-# APKs need JDK 21; the mod needs JDK 25 and a user-supplied Voxy jar in prebuilt/
-export ANDROID_HOME=$HOME/Android/Sdk
-for p in turnip-plugin kopper-zink26-plugin rocksdb-native-plugin; do
-  ( cd $p && JAVA_HOME=/path/to/jdk21 ./gradlew assembleDebug )
-done
-( cd voxy-android-compat && JAVA_HOME=/path/to/jdk25 ./gradlew build )
-```
+To build from source instead, see [docs/building.md](docs/building.md).
 
 ### 0. If you used a pre-release build
 
