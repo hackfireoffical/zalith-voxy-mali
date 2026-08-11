@@ -17,6 +17,15 @@ held. There is no recovery and no appeal.
 | Key | RSA 4096, valid 30 years |
 | Fingerprint | `SHA1: 97:19:F3:FB:84:9D:4E:BA:2D:6D:CA:FB:B9:3A:EC:01:9D:F3:0B:D6` |
 
+`.gitignore` refuses `*.jks`, `*.keystore`, `*.p12`, `*.pfx`, `*.pw` and the usual signing
+property files **anywhere in the tree**, not just in one directory, so a stray copy cannot be
+committed by a careless `git add -A`. CI decodes the keystore into `RUNNER_TEMP`, which is outside
+the workspace and therefore out of reach of artifact upload. Verify at any time with:
+
+```sh
+git log --all --pretty=format: --name-only | sort -u | grep -iE '\.jks$|\.keystore$|\.pw$'
+```
+
 **Back it up now, somewhere that survives this machine dying** — a password manager, an encrypted
 archive offsite, anything with two copies. Verify a release APK's signer any time with:
 

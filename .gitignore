@@ -23,10 +23,25 @@
 # ---------------------------------------------------------------------------
 # Voxy is All-Rights-Reserved: no copy, patched or otherwise, may be committed
 # or redistributed. voxy-android-compat needs one to compile against, supplied
-# by the user. Keystores do not belong in version control either.
+# by the user.
 # ---------------------------------------------------------------------------
 prebuilt/*.jar
-prebuilt/*.jks
+
+# ---------------------------------------------------------------------------
+# Signing material -- ANYWHERE in the tree, not just prebuilt/.
+#
+# Losing the release key means no installed app can ever be updated again;
+# leaking it means anyone can publish an update users' devices will accept.
+# The keystore lives outside this repository entirely (see docs/releasing.md);
+# these rules exist so a stray copy cannot be committed by `git add -A`.
+# ---------------------------------------------------------------------------
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pw
+keystore.properties
+signing.properties
 
 # Build outputs
 build/
