@@ -72,6 +72,13 @@ CI calls `scripts/prebuilt-libs.sh fetch`, which verifies `SHA256SUMS` before un
 libraries need no such step — `scripts/fetch-rocksdb-libs.sh` pulls them from Maven and re-applies
 the `$ORIGIN` RUNPATH, so they are fully reproducible.
 
+## Modrinth
+
+The mod jar is also published to Modrinth on a tag, once the project exists — see
+[modrinth-listing.md](modrinth-listing.md). The step is inert until the `MODRINTH_PROJECT_ID`
+repository variable is set, so it will not fail dry runs. Only the mod goes there; the APKs stay on
+GitHub because Modrinth cannot host them.
+
 ## What is deliberately not published
 
 - **Voxy**, in any form. It is All-Rights-Reserved. CI downloads it only as a `compileOnly`

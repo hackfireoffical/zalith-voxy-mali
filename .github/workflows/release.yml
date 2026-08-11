@@ -140,6 +140,32 @@ jobs:
           name: zalith-voxy-artifacts
           path: dist/
 
+      - name: Publish the mod to Modrinth
+        # Only on a real tag, and only once the project exists and its secrets
+        # are set -- so this stays inert rather than failing every dry run.
+        if: startsWith(github.ref, 'refs/tags/v') && vars.MODRINTH_PROJECT_ID != ''
+        uses: Kir-Antipov/mc-publish@v3.3.1
+        with:
+          modrinth-id: ${{ vars.MODRINTH_PROJECT_ID }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          files: dist/voxy-android-compat-*.jar
+          name: ${{ github.ref_name }}
+          version: ${{ github.ref_name }}
+          version-type: beta
+          loaders: fabric
+          game-versions: "26.1.2"
+          java: "25"
+          # Voxy is required at runtime; the APKs cannot be expressed here, so
+          # the project description has to carry that.
+          dependencies: |
+            voxy(required)
+          changelog: |
+            See https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}
+
+            This mod does nothing on its own. It needs the three plugin APKs from
+            the GitHub release above, and only affects Android; on desktop it
+            defers to Voxy's own behaviour.
+
       - name: Create the GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         env:

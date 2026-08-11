@@ -8,6 +8,7 @@ background: how the stack works, how it was arrived at, and what is still open.
 | [architecture.md](architecture.md) | You want to know how the pieces fit and why each one exists |
 | [building.md](building.md) | You are building any component from source |
 | [releasing.md](releasing.md) | You are cutting a release, or need the signing-key facts |
+| [modrinth-listing.md](modrinth-listing.md) | You are publishing the mod to Modrinth |
 | [findings.md](findings.md) | You want the evidence — the nine blockers, how each was diagnosed and fixed. **The reference for why anything here is the way it is** |
 | [open-points.md](open-points.md) | You are looking for something to work on |
 | [upstream-bugs.md](upstream-bugs.md) | You are about to file a bug against Voxy, Mesa or the launcher |
