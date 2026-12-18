@@ -1,0 +1,54 @@
+name: Mali probe patch validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - mali/phase-0-capability-investigation
+    paths:
+      - "patches/**"
+      - ".github/workflows/mali-probe-patch-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check-patches:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this fork
+        uses: actions/checkout@v4
+      - name: Check out current Zalith Launcher source
+        uses: actions/checkout@v4
+        with:
+          repository: ZalithLauncher/ZalithLauncher2
+          ref: main
+          path: upstream
+      - name: Validate patch application without modifying upstream
+        shell: bash
+        run: |
+          set -uo pipefail
+          cd upstream
+          echo "Upstream HEAD: $(git rev-parse HEAD)"
+          echo "Upstream build.gradle.kts: $(git hash-object ZalithLauncher/build.gradle.kts)"
+          echo "Upstream Android.mk: $(git hash-object ZalithLauncher/src/main/jni/Android.mk)"
+          echo
+          echo "Checking GL probe patch..."
+          if git apply --check ../patches/zalith-launcher-glprobe.diff; then
+            echo "GL probe patch applies cleanly to current main."
+          else
+            echo "::warning::GL probe patch does not apply cleanly to current main."
+          fi
+          echo
+          echo "Checking Vulkan feature patch against the generated source file..."
+          tmp="$(mktemp -d)"
+          if git apply --check ../patches/zalith-launcher-glprobe.diff; then
+            git apply ../patches/zalith-launcher-glprobe.diff
+            if git apply --check ../patches/zalith-launcher-vulkan-features.diff; then
+              echo "Vulkan feature patch applies after the GL probe patch."
+            else
+              echo "::warning::Vulkan feature patch does not apply after the GL probe patch."
+            fi
+          else
+            echo "Skipping dependent Vulkan patch check because base patch did not apply."
+          fi
