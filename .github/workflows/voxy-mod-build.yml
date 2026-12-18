@@ -1,0 +1,58 @@
+name: Build Voxy Android compatibility mod
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - mali/phase-0-capability-investigation
+    paths:
+      - "voxy-android-compat/**"
+      - ".github/workflows/voxy-mod-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-mod:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+          cache: gradle
+
+      - name: Fetch Voxy for compileOnly
+        run: |
+          set -euo pipefail
+          url=$(curl -sSLf -H 'User-Agent: zalith-voxy-ci' \
+            'https://api.modrinth.com/v2/project/voxy/version?game_versions=%5B%2226.1.2%22%5D' \
+            | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["files"][0]["url"])')
+          mkdir -p prebuilt
+          curl -sSLf -o prebuilt/voxy-compileonly.jar "$url"
+          test -s prebuilt/voxy-compileonly.jar
+
+      - name: Build the Fabric mod JAR
+        run: |
+          cd voxy-android-compat
+          ./gradlew --no-daemon clean build
+
+      - name: Verify the output is a mod JAR
+        run: |
+          set -euo pipefail
+          jarfile=$(find voxy-android-compat/build/libs -maxdepth 1 -name 'voxy-android-compat-*.jar' ! -name '*-sources.jar' | head -n1)
+          test -n "$jarfile"
+          jar tf "$jarfile" | grep -q 'fabric.mod.json'
+          jar tf "$jarfile" | grep -q 'voxy-android-compat.mixins.json'
+          echo "Built: $jarfile"
+          sha256sum "$jarfile"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: voxy-android-compat-mod
+          path: voxy-android-compat/build/libs/voxy-android-compat-*.jar
+          if-no-files-found: error
+          retention-days: 30
