@@ -223,19 +223,15 @@ keytool -genkeypair -keystore /tmp/debug.jks -alias movtery_zalith_debug \
 The launcher's real debug keystore password is a secret in its repository, hence the throwaway.
 None is committed here.
 
-⚠️ **Build-base warning (2026-12-18):** source-history inspection found that the patch's
-`Android.mk` base blob (`4e4e356`) matches upstream commit
-[`3f6bb8c35b4ca9be447b06e36522c228a11f2783](https://github.com/ZalithLauncher/ZalithLauncher2/commit/3f6bb8c35b4ca9be447b06e36522c228a11f2783)
-from 2026-05-13. However, the patch's `build.gradle.kts` base blob (`99b3dd7`) does **not**
-match that commit's file blob (`2af5897`). The two existing-file hunks therefore appear to come
-from different source states, or one hunk was authored against another branch/revision. The
-current upstream `main` also has different blobs for both files. The added probe source files
-are new files introduced by the patch.
+**Patch validation (2026-12-18):** both launcher patches now pass an automated
+`git apply --check` and application test against current upstream `main`:
+[`Mali probe patch validation`](https://github.com/hackfireoffical/zalith-voxy-mali/actions/runs/50352940956).
 
-This narrows the provenance but does not yet identify one clean base commit. Do not treat the
-patch as validated and do not build a diagnostic APK yet. Next we need to locate the exact
-`build.gradle.kts` blob/revision (or rebase that small keystore/runner change onto a pinned
-current commit), then validate the full patch with `git apply --check`.
+The check verifies that the probe patch applies, then that the Vulkan feature/schema patch
+applies on top of it. It does **not** compile Kotlin/C++, package an APK, or run the probe on
+the Redmi Note 12S. The source patch is now based on the Mali system-Vulkan path; it does not
+attempt to load Turnip on Mali. A real Android NDK build and on-device instrumentation run
+remain required before calling this port functional.
 
 ⚠️ `patches/zalith-launcher-glprobe.diff` modifies GPL-3.0 code and is itself GPL-3.0-or-later,
 unlike the rest of this repository. Anything built from it inherits those terms.
