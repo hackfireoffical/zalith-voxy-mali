@@ -18,32 +18,23 @@ jobs:
     steps:
       - name: Check out this fork
         uses: actions/checkout@v4
-      - name: Fetch only upstream files touched by the patch
+      - name: Check out full upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: ZalithLauncher/ZalithLauncher2
+          ref: main
+          path: upstream
+      - name: Validate both patches against the real upstream working tree
+        working-directory: upstream
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p upstream/ZalithLauncher/src/main/jni
-          curl -fsSL "https://raw.githubusercontent.com/ZalithLauncher/ZalithLauncher2/main/ZalithLauncher/build.gradle.kts" -o upstream/ZalithLauncher/build.gradle.kts
-          curl -fsSL "https://raw.githubusercontent.com/ZalithLauncher/ZalithLauncher2/main/ZalithLauncher/src/main/jni/Android.mk" -o upstream/ZalithLauncher/src/main/jni/Android.mk
-          echo "Upstream build.gradle.kts: $(git hash-object upstream/ZalithLauncher/build.gradle.kts)"
-          echo "Upstream Android.mk: $(git hash-object upstream/ZalithLauncher/src/main/jni/Android.mk)"
-      - name: Validate patch application without modifying upstream
-        shell: bash
-        run: |
-          set -uo pipefail
-          cd upstream
-          echo "Checking GL probe patch against current upstream main..."
-          if git apply --check ../patches/zalith-launcher-glprobe.diff; then
-            echo "GL probe patch applies cleanly to current main."
-            git apply ../patches/zalith-launcher-glprobe.diff
-            echo "Checking Vulkan feature patch after GL probe patch..."
-            if git apply --check ../patches/zalith-launcher-vulkan-features.diff; then
-              echo "Vulkan feature patch applies after the GL probe patch."
-            else
-              echo "::warning::Vulkan feature patch does not apply after the GL probe patch."
-              exit 1
-            fi
-          else
-            echo "::warning::GL probe patch does not apply cleanly to current main."
-            exit 1
-          fi
+          echo "Upstream HEAD: $(git rev-parse HEAD)"
+          echo "Upstream build.gradle.kts: $(git hash-object ZalithLauncher/build.gradle.kts)"
+          echo "Upstream Android.mk: $(git hash-object ZalithLauncher/src/main/jni/Android.mk)"
+          git apply --check ../patches/zalith-launcher-glprobe.diff
+          git apply ../patches/zalith-launcher-glprobe.diff
+          echo "GL probe patch applied."
+          git apply --check ../patches/zalith-launcher-vulkan-features.diff
+          git apply ../patches/zalith-launcher-vulkan-features.diff
+          echo "Vulkan feature/schema patch applied."
