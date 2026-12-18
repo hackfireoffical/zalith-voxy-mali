@@ -1,9 +1,9 @@
 {
   "schemaVersion": 1,
   "id": "voxy-android-compat",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "name": "Voxy Android Compat",
-  "description": "Makes Voxy usable on Android: survives the missing libc.so.6, and defaults new worlds and servers to a storage backend that exists on this platform.",
+  "description": "Android native and storage compatibility for Voxy, with read-only GPU capability diagnostics.",
   "license": "MIT",
   "environment": "client",
   "mixins": [
