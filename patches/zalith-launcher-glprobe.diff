@@ -210,7 +210,7 @@ new file mode 100644
 index 0000000..bf7b438
 --- /dev/null
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,348 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
@@ -294,9 +294,8 @@ index 0000000..bf7b438
 +    /**
 +     * Zink 所使用的 Vulkan 加载器来源
 +     *
-+     * [source] 为 `system` 时，探测跑在系统自带的 Vulkan 驱动上，
-+     * 而非启动器实际使用的 Turnip —— 此时报告仍然有效，
-+     * 但**不能**代表真实启动游戏时的配置。
++     * Mali 设备走系统 Vulkan loader；Adreno 设备可能走 Turnip。
++     * 是否代表实际启动配置由 [isRepresentative] 根据来源和设备名判断。
 +     */
 +    @Keep @Serializable
 +    data class Vulkan(
@@ -2092,7 +2091,7 @@ new file mode 100644
 index 0000000..4413c9c
 --- /dev/null
 +++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
-@@ -0,0 +1,249 @@
+@@ -0,0 +1,257 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
@@ -2341,4 +2340,12 @@ index 0000000..4413c9c
 +        assertTrue(log.contains("\n"))
 +        assertTrue(log.contains("\t"))
 +    }
++    @Test
++    fun `treats Mali system Vulkan report as representative`() {
++        val report = decodeGLProbeReport(
++            """{"schemaVersion":4,"vulkan":{"source":"system"},"vulkanDevice":{"usable":true,"name":"Mali-G57 MC2"}}"""
++        )
++        assertTrue(report.isRepresentative)
++    }
++
 +}
