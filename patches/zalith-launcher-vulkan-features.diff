@@ -49,11 +49,10 @@ diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src
      snprintf(info->deviceName, sizeof(info->deviceName), "%s", props.deviceName);
  
      LOG_I("Vulkan device: %s (api %u.%u.%u, vendor 0x%04x, device 0x%04x, count %u)",
-@@ -785,7 +792,16 @@
-     jw_raw(w, ",");
-     jw_kv_str_or_null(w, "failure", info->ok ? NULL : info->failure);
+@@ -787,6 +794,15 @@
      jw_raw(w, "}");
-+
+ }
+ 
 +static void write_vulkan_features_json(json_writer *w, const vk_info *info) {
 +    jw_key(w, "vulkanFeatures");
 +    jw_raw(w, "{");
@@ -61,12 +60,12 @@ diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src
 +    jw_raw(w, ",");
 +    jw_kv_bool(w, "shaderClipDistance", info->ok && info->shaderClipDistance);
 +    jw_raw(w, "}");
- }
 +}
- 
++
  /* --------------------------------------------------------------- JNI entry */
  
-@@ -964,6 +980,8 @@
+ static void set_vulkan_ptr_env(void *ptr) {
+@@ -932,6 +948,8 @@
  
      jw_raw(&w, ",");
      write_vulkan_device_json(&w, &vkInfo);
@@ -95,7 +94,7 @@ diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/devic
      @SerialName("versionOverrideApplied") val versionOverrideApplied: Boolean = false,
      @SerialName("context") val context: Context = Context(),
      @SerialName("strings") val strings: Strings = Strings(),
-@@ -114,6 +115,12 @@
+@@ -113,6 +114,12 @@
      )
  
      @Keep @Serializable
