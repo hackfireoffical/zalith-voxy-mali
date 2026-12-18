@@ -5,9 +5,10 @@ Minecraft's normal render distance — on an **Android** phone or handheld. Mine
 on [Zalith Launcher 2](https://github.com/ZalithLauncher/ZalithLauncher2) (a PojavLauncher-family
 launcher), on Snapdragon/Adreno hardware.
 
-Voxy needs **desktop OpenGL 4.6**, which Android does not have. This project supplies it: a Mesa
-stack (Kopper Zink on Turnip) packaged as launcher plugins, plus a small compatibility mod and a
-native library plugin that fix the places where Voxy assumes it is running on a desktop.
+Voxy needs a demanding set of desktop OpenGL features. This repository's verified graphics stack
+supplies them with Mesa Kopper Zink on Turnip for Adreno; the Fabric compatibility mod separately
+fixes Android-specific Voxy assumptions. Mali + system Vulkan and MobileGlues are additional,
+independent renderer targets under investigation—not currently verified.
 
 |  |  |
 |---|---|
@@ -38,7 +39,11 @@ settings in the launcher. No PC required.
 | **~8 GB free storage** | Voxy's LOD database grows fast. See [Storage](#storage-use). |
 | **Zalith Launcher 2** | This relies on its renderer/driver/native plugin APIs. Other PojavLauncher forks are untested. |
 
-Only Adreno 830 has actually been tested. Other Adreno 7xx/8xx parts are likely but unproven, and
+Only Adreno 830 has actually been tested end to end. Mali-G57 + Kopper Zink/system Vulkan and
+MobileGlues are being investigated separately; see [Mali port plan](docs/mali-port-plan.md) and
+[MobileGlues compatibility plan](docs/mobileglues-compat.md). The compatibility JAR is intended to
+remain renderer-independent, but actual Voxy rendering through MobileGlues is not yet verified.
+Other Adreno 7xx/8xx parts are likely but unproven, and
 the Turnip fix in this project ([findings §4.5](docs/findings.md)) was specific to how *this*
 device's gralloc reports buffer layout.
 
