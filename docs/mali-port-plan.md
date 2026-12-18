@@ -24,6 +24,8 @@ These observations are preliminary until reproduced with a clean, labelled test 
 
 ## Phase 0 — collect decisive evidence
 
+A follow-up launcher patch now adds `vulkanFeatures.fillModeNonSolid` and `vulkanFeatures.shaderClipDistance` to the GL probe report. See [mali-vulkan-probe.md](mali-vulkan-probe.md) and [zalith-launcher-vulkan-features.diff](../patches/zalith-launcher-vulkan-features.diff). The patch is reviewable but has not yet been compiled or run.
+
 1. Record the exact Android system Vulkan device name, vendor ID, device ID, API version and driver version.
 2. Query the Vulkan core feature bits required by the Zink version in this repository, especially fillModeNonSolid and shaderClipDistance.
 3. Record whether Zalith can select the system Vulkan driver while keeping the existing Kopper Zink renderer.
