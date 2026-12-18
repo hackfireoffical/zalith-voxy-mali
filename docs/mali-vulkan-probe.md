@@ -6,7 +6,7 @@ Status: **diagnostic patch; not yet applied to a built Zalith APK.**
 
 The existing GL probe records the Vulkan physical-device identity, then reports only the desktop-GL capabilities exposed by Zink. It does not record the two Vulkan 1.0 core feature bits named in the Redmi Note 12S log: `fillModeNonSolid` and `shaderClipDistance`.
 
-This follow-up patch adds a `vulkanFeatures` JSON object to the existing native GL probe. It queries the selected Vulkan physical device using `vkGetPhysicalDeviceFeatures` and reports the driver's actual values. It does not override, enable, or spoof either feature.
+This follow-up patch adds a `vulkanFeatures` JSON object to the native GL probe and advances the report schema from v3 to v4 on both the C and Kotlin sides. It queries the selected Vulkan physical device using `vkGetPhysicalDeviceFeatures` and reports the driver's actual values. The Kotlin model and parser tests now consume both fields. It does not override, enable, or spoof either feature.
 
 ## Apply order
 
@@ -26,7 +26,7 @@ These patches target the exact native file path created by the first patch: `Zal
 }
 ```
 
-Both values are booleans from `VkPhysicalDeviceFeatures` for the first enumerated physical device. When no usable device exists, both are reported as `false`; inspect `vulkanDevice.usable` and `vulkanDevice.failure` before interpreting them.
+Both values are booleans from `VkPhysicalDeviceFeatures` for the first enumerated physical device. When no usable device exists, both are reported as `false`; inspect `vulkanDevice.usable` and `vulkanDevice.failure` before interpreting them. The report schema version is now `4`.
 
 ## Interpretation
 
@@ -41,4 +41,4 @@ This is a narrow first diagnostic step. It does not query Vulkan extension featu
 
 ## Build validation
 
-No launcher source checkout or Android NDK build was available in this session, so this patch has **not** been compiled or run. Treat it as a reviewable patch, not a tested release.
+The patch-application check is being run against current upstream `main` through GitHub Actions. This validates patch structure/application only; it does **not** compile the Android native code or run it on the Redmi Note 12S. Treat it as a diagnostic source patch, not a tested APK.
