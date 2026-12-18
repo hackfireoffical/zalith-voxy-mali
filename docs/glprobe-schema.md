@@ -127,14 +127,17 @@ driver reports. They can differ, and a gap between them is diagnostic.
 
 ### `extensions.required`
 
-All six gate Voxy. Keys are exact GL extension strings:
+These six extensions are useful compatibility diagnostics, but **they are not all
+queried by Voxy 0.2.18-beta's startup support gate**. They describe the broader
+OpenGL feature surface used by Voxy's rendering implementation. The exact startup
+gate reads two LWJGL function pointers (see `voxy` below):
 
-`GL_ARB_indirect_parameters`, `GL_ARB_shader_draw_parameters`,
-`GL_ARB_buffer_storage`, `GL_ARB_direct_state_access`, `GL_ARB_compute_shader`,
-`GL_ARB_shader_image_load_store`
+- `glDispatchComputeIndirect != 0` (`compute`)
+- `glMultiDrawElementsIndirectCountARB != 0` (`indirectParameters`)
 
-`GL_ARB_indirect_parameters` is the one that most often decides the outcome — it
-backs `glMultiDrawElementsIndirectCountARB`, half of Voxy's hard gate.
+The AMD/Radeon broken-depth-sampler self-test is a third conditional gate. Voxy
+only runs it when the GL vendor string identifies AMD/Radeon; it is not applied
+to the Mali-G57/Mesa Zink vendor path.
 
 ### `extensions.optional`
 
@@ -188,11 +191,11 @@ Mirrors `VoxyClient.systemSupported`.
 
 | Field | Type | Notes |
 |---|---|---|
-| `compute` | bool | `GL_ARB_compute_shader` **and** the 430 compute shader compiled. |
-| `indirectParameters` | bool | `GL_ARB_indirect_parameters` advertised. |
-| `allRequiredExtensions` | bool | All six required extensions present. |
-| `depthSamplerSelfTestApplies` | bool | Whether `GL_VENDOR` contains `amd`/`radeon`. Voxy only runs its broken-depth-sampler self-test for those vendors, so under Zink (a Mesa vendor string) it is inert and `hasBrokenDepthSampler` is false by construction. Reported so the reader is not left wondering. |
-| `supported` | bool | The verdict: `compute && indirectParameters && allRequiredExtensions && vertex460 compiled`, and additionally the draw test if it ran. |
+| `compute` | bool | Voxy's `glDispatchComputeIndirect` function pointer is non-zero. |
+| `indirectParameters` | bool | Voxy's `glMultiDrawElementsIndirectCountARB` function pointer is non-zero. |
+| `allRequiredExtensions` | bool | Probe-side summary of the six diagnostic extensions; not part of Voxy's own startup gate. |
+| `depthSamplerSelfTestApplies` | bool | Whether `GL_VENDOR` contains `amd`/`radeon`. Voxy only runs its broken-depth-sampler self-test for those vendors. |
+| `supported` | bool | Voxy's actual verdict: `compute && indirectParameters && !hasBrokenDepthSampler`. The optional probe draw test is a separate, stronger validation. |
 
 ---
 

@@ -25,6 +25,7 @@ MobileGlues support is a first-class test target, but it remains **unverified** 
 - The target device can run at least one Vulkan-based Minecraft mod, but that does not prove it exposes every Vulkan feature Zink needs.
 - The Voxy log reports that the Mali-G57 path is missing Vulkan features fillModeNonSolid and shaderClipDistance, alongside a Voxy unsupported verdict.
 - The log also contains a libc.so.6 load failure. Android uses Bionic rather than glibc; this is a separate native-compatibility issue and must not be confused with Vulkan capability detection.
+- Voxy 0.2.18-beta's actual startup gate was verified from its bytecode: `glDispatchComputeIndirect != 0`, `glMultiDrawElementsIndirectCountARB != 0`, and `!hasBrokenDepthSampler`. The AMD/Radeon depth-sampler test does not run on the Mali/Mesa vendor path. The six extensions in the existing GL probe are broader diagnostics, not six explicit startup checks.
 - The current docs/glprobe-schema.md describes an OpenGL capability probe. It does not yet provide a complete Vulkan physical-device feature report for Mali.
 - The current turnip-plugin and its launcher integration are Adreno/Freedreno-specific.
 
@@ -64,7 +65,7 @@ Mali-G57 support is not considered working until all of these are true on the ta
 
 - Zalith selects the intended system Vulkan driver (not Turnip).
 - Kopper Zink creates a real desktop OpenGL context without lying through version overrides.
-- All six Voxy-required GL extensions are advertised.
+- Voxy's two startup function pointers (`glDispatchComputeIndirect` and `glMultiDrawElementsIndirectCountARB`) are non-zero, and its conditional depth-sampler check passes.
 - Voxy's required shaders compile and its compute/indirect draw test passes.
 - A Minecraft world loads and Voxy LODs visibly render.
 - A separate presentation test confirms the display output is correct.
