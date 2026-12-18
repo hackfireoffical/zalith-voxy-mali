@@ -143,8 +143,8 @@ ninja -C build-android src/freedreno/vulkan/libvulkan_freedreno.so
 ```
 
 `kgsl` is the right kernel driver for stock Android; `msm` is for mainline-kernel Linux and will not
-work. Build only the driver target — a plain `ninja` also builds a libxml2 test binary that fails to
-link for Android, harmlessly but confusingly.
+work. Build only the driver target — a plain `ninja` also builds a libxml2 test binary that fails
+to link for Android, harmlessly but confusingly.
 
 Copy the result into `turnip-plugin/app/src/main/jniLibs/arm64-v8a/`.
 
@@ -158,8 +158,8 @@ Built from the **AngelAuraMC / Swung0x48 fork**, branch `25.0-kopper-android` �
 [architecture.md](architecture.md) explains why upstream cannot work.
 
 Same cross-file, but the fork additionally needs the `pkgconfig` line pointing at an Android
-libdrm build — Mesa 25 has no libdrm wrap fallback, so configuration fails without it. Uncomment it
-and substitute both paths.
+libdrm build — Mesa 25 has no libdrm wrap fallback, so configuration fails without it. Uncomment
+it and substitute both paths.
 
 ```sh
 cd aamc-prebuilt/swung-mesa
@@ -204,7 +204,7 @@ Then copy both into `kopper-zink26-plugin/app/src/main/jniLibs/arm64-v8a/` and
 If you are looking at the author's own checkouts rather than fresh clones: `mesa/` also carries
 edits to `src/egl/main/eglcurrent.h` and `src/gallium/drivers/zink/zink_screen.c`, left over from
 an abandoned attempt to port the Kopper Android patches to upstream Mesa 26 (see
-[findings.md](findings.md) §5). They are **not** part of any shipped build — the Turnip build
+[`findings.md`](findings.md) §5). They are **not** part of any shipped build — the Turnip build
 compiles neither file — and they are deliberately not in `patches/`. A fresh Mesa clone plus
 `mesa-26.1.6-gralloc-force-linear.diff` reproduces the shipped driver.
 
@@ -222,6 +222,16 @@ keytool -genkeypair -keystore /tmp/debug.jks -alias movtery_zalith_debug \
 
 The launcher's real debug keystore password is a secret in its repository, hence the throwaway.
 None is committed here.
+
+⚠️ **Build-base warning (2026-12-18):** this patch is not yet pinned to a verified upstream
+Zalith Launcher 2 commit. The patch expects paths such as
+`ZalithLauncher/build.gradle.kts` and `ZalithLauncher/src/main/jni/glprobe/gl_probe.c`.
+Those paths are absent from the current upstream `main` tree, so applying it to an arbitrary
+fresh clone of `ZalithLauncher/ZalithLauncher2` will fail. Do not start a CI APK build until the
+exact compatible source revision (or the intended fork) is identified and the original patch
+passes `git apply --check` against it. The follow-up Vulkan-features patch must then be applied
+after the original probe patch, and the probe schema/Kotlin model/test fixtures must be updated
+together before treating its JSON fields as usable.
 
 ⚠️ `patches/zalith-launcher-glprobe.diff` modifies GPL-3.0 code and is itself GPL-3.0-or-later,
 unlike the rest of this repository. Anything built from it inherits those terms.
