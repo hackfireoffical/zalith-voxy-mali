@@ -561,35 +561,25 @@ index 0000000..bf7b438
 +}
 
 diff --git a/ZalithLauncher/src/main/jni/Android.mk b/ZalithLauncher/src/main/jni/Android.mk
-index 4e4e356..213da0d 100644
 --- a/ZalithLauncher/src/main/jni/Android.mk
 +++ b/ZalithLauncher/src/main/jni/Android.mk
-@@ -55,6 +55,25 @@ LOCAL_CFLAGS += -DADRENO_POSSIBLE
- endif
+@@ -93,6 +93,15 @@
  
  
-+# Desktop-GL capability probe ("GL Checker"), see docs/desktopgl/.
-+# NOTE: the ADRENO_POSSIBLE guard below is placed *before* BUILD_SHARED_LIBRARY on
-+# purpose. The vulkan_check block above sets it afterwards, where it has no effect
-+# and is then discarded by the next CLEAR_VARS -- so vulkan_checker.c is built
-+# without ADRENO_POSSIBLE and silently probes the system Vulkan driver instead of
-+# Turnip. Left as-is here to keep this change self-contained; tracked separately.
-+include $(CLEAR_VARS)
+ include $(CLEAR_VARS)
 +LOCAL_MODULE := gl_probe
 +LOCAL_LDLIBS := -ldl -llog
-+LOCAL_SHARED_LIBRARIES := driver_helper
 +LOCAL_SRC_FILES := \
 +    glprobe/gl_probe.c \
 +    glprobe/jsonw.c
-+ifeq ($(TARGET_ARCH_ABI),arm64-v8a)
-+LOCAL_CFLAGS += -DADRENO_POSSIBLE
-+endif
 +include $(BUILD_SHARED_LIBRARY)
 +
 +
- include $(CLEAR_VARS)
- LOCAL_MODULE := exithook
- LOCAL_LDLIBS := -ldl -llog
++include $(CLEAR_VARS)
+ LOCAL_MODULE := pojavexec_awt
+ LOCAL_SRC_FILES := \
+     awt_bridge.c
+
 diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
 new file mode 100644
 index 0000000..492f5fe
