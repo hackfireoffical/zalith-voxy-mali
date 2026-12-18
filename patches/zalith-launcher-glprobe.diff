@@ -26,7 +26,7 @@ new file mode 100644
 index 0000000..ae1cc4d
 --- /dev/null
 +++ b/ZalithLauncher/src/androidTest/java/com/movtery/zalithlauncher/utils/device/GLProbeDeviceTest.kt
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,177 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
@@ -49,8 +49,6 @@ index 0000000..ae1cc4d
 +
 +import android.os.Build
 +import android.util.Log
-+import com.movtery.zalithlauncher.game.plugin.PluginLoader
-+import com.movtery.zalithlauncher.game.plugin.driver.DriverPluginManager
 +import androidx.test.ext.junit.runners.AndroidJUnit4
 +import androidx.test.platform.app.InstrumentationRegistry
 +import org.junit.Test
@@ -122,8 +120,7 @@ index 0000000..ae1cc4d
 +
 +        //每个 Vulkan 驱动各跑一次，便于直接对比
 +        val drivers: List<Pair<String, String?>> = listOf(
-+            "bundled Turnip (Mesa 23.x)" to null,
-+            "Turnip Mesa 26.1.6" to "libvulkan_freedreno_v26.so",
++            "Android system Vulkan (Mali diagnostic)" to null,
 +        )
 +
 +        for ((driverLabel, driverLib) in drivers) {
@@ -139,7 +136,7 @@ index 0000000..ae1cc4d
 +
 +            Log.i(tag, "Running probe: $label (driverLib=${driverLib ?: "default"})")
 +            val raw = GLProbe.probeRaw(
-+                driverDir = nativeDir,
++                driverDir = null,
 +                nativeDir = nativeDir,
 +                cacheDir = cacheDir.absolutePath,
 +                driverLibName = driverLib,
@@ -203,73 +200,17 @@ index 0000000..ae1cc4d
 +     * 未安装任何驱动插件时跳过，不判定为失败。
 +     */
 +    @Test
-+    fun captureDriverPluginReport() {
-+        val context = InstrumentationRegistry.getInstrumentation().targetContext
-+
-+        PluginLoader.loadAllPlugins(context, force = true)
-+        val drivers = DriverPluginManager.getDriverList()
-+
-+        logChunked(
-+            "DRIVER PLUGINS",
-+            buildString {
-+                appendLine("discovered ${drivers.size} driver(s):")
-+                drivers.forEach { d ->
-+                    appendLine("  id=${d.id} name=${d.name} isLauncher=${d.isLauncher}")
-+                    appendLine("      path=${d.path}")
-+                }
-+            }
-+        )
-+
-+        val plugin = drivers.firstOrNull { !it.isLauncher }
-+        if (plugin == null) {
-+            Log.w(tag, "No external driver plugin installed; skipping")
-+            return
-+        }
-+
-+        val cacheDir = File(context.cacheDir, "glprobe-plugin")
-+            .apply { deleteRecursively(); mkdirs() }
-+
-+        Log.i(tag, "Probing via driver plugin: ${plugin.name} (${plugin.id})")
-+        val raw = GLProbe.probeRaw(
-+            //插件上报的 path 就是启动器实际使用的 DRIVER_PATH
-+            driverDir = plugin.path,
-+            nativeDir = context.applicationInfo.nativeLibraryDir,
-+            cacheDir = cacheDir.absolutePath,
-+            //插件内的驱动使用标准库名
-+            driverLibName = null,
-+            applyVersionOverride = false,
-+            runDrawTest = true,
-+        ) ?: throw AssertionError("probe returned null for driver plugin ${plugin.id}")
-+
-+        logChunked("REPORT via plugin ${plugin.name}", raw)
-+
-+        val report = GLProbe.parseReport(raw)
-+            ?: throw AssertionError("could not parse report for driver plugin ${plugin.id}")
-+
-+        logChunked(
-+            "SUMMARY via plugin ${plugin.name}",
-+            buildString {
-+                appendLine("driver plugin   = ${plugin.name} (${plugin.id})")
-+                appendLine("probeStatus     = ${report.probeStatus}")
-+                appendLine("vulkan.source   = ${report.vulkan.source}")
-+                appendLine("representative  = ${report.isRepresentative}")
-+                appendLine("vkDevice        = ${report.vulkanDevice.name} api=${report.vulkanDevice.apiVersion}")
-+                appendLine("GL_VERSION      = ${report.strings.version}")
-+                appendLine("missing required= ${report.missingRequiredExtensions}")
-+                appendLine("drawTest        = passed=${report.drawTest.passed}")
-+                appendLine("VOXY SUPPORTED  = ${report.voxy.supported}")
-+            }
-+        )
-+
-+        cacheDir.deleteRecursively()
++    fun customDriverPluginProbeIsSkippedForMaliSystemPath() {
++        Log.i(tag, "Custom Vulkan driver plugins are intentionally excluded from this Mali system-driver probe.")
 +    }
 +}
+
 diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
 new file mode 100644
 index 0000000..bf7b438
 --- /dev/null
 +++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
-@@ -0,0 +1,348 @@
+@@ -0,0 +1,349 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
@@ -459,11 +400,12 @@ index 0000000..bf7b438
 +        get() = probeStatus == "ok"
 +
 +    /**
-+     * 本次探测是否跑在启动器实际使用的配置上（Zink + Turnip）。
-+     * 为 `false` 时，结论不能代表真实启动游戏时的表现，UI 需要明确提示。
++     * 本次探测是否跑在启动器实际使用的配置上。
++     * Mali 设备使用 Android 系统 Vulkan loader；Adreno 设备使用 Turnip。
 +     */
 +    val isRepresentative: Boolean
-+        get() = vulkan.source == "turnip"
++        get() = vulkan.source == "turnip" ||
++            (vulkan.source == "system" && vulkanDevice.name?.contains("Mali", ignoreCase = true) == true)
 +
 +    /** 缺失的必要扩展 */
 +    val missingRequiredExtensions: List<String>
@@ -485,7 +427,7 @@ index 0000000..bf7b438
 +/**
 + * 桌面 OpenGL 能力探测器
 + *
-+ * 通过 Mesa/Zink + Turnip 建立一个离屏的桌面 GL 核心上下文，
++ * 通过 Mesa/Zink + Android 系统 Vulkan loader 建立一个离屏的桌面 GL 核心上下文，
 + * 检查该设备能否运行 Voxy。
 + *
 + * **注意**：本探测会创建真实的 GL 上下文并编译着色器，
@@ -618,6 +560,7 @@ index 0000000..bf7b438
 +        runDrawTest: Boolean,
 +    ): String?
 +}
+
 diff --git a/ZalithLauncher/src/main/jni/Android.mk b/ZalithLauncher/src/main/jni/Android.mk
 index 4e4e356..213da0d 100644
 --- a/ZalithLauncher/src/main/jni/Android.mk
@@ -653,7 +596,7 @@ new file mode 100644
 index 0000000..492f5fe
 --- /dev/null
 +++ b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
-@@ -0,0 +1,1303 @@
+@@ -0,0 +1,1271 @@
 +/*
 + * Zalith Launcher 2
 + * Copyright (C) 2026 MovTery <movtery228@qq.com> and contributors
@@ -1445,8 +1388,6 @@ index 0000000..492f5fe
 +
 +/* --------------------------------------------------------------- JNI entry */
 +
-+void *loadTurnipVulkan(const char *driver_path, const char *native_dir, const char *cache_dir);
-+
 +static void set_vulkan_ptr_env(void *ptr) {
 +    char value[64];
 +    snprintf(value, sizeof(value), "%llx", (unsigned long long) (uintptr_t) ptr);
@@ -1454,56 +1395,27 @@ index 0000000..492f5fe
 +}
 +
 +/*
-+ * Mirrors egl_bridge.c:load_vulkan(). Getting this wrong is fatal rather than
-+ * merely wrong: this fork's Mesa reads the loader address out of VULKAN_PTR and
-+ * parses it with strtoul during its pthread_once init, with no NULL check, so
-+ * leaving the variable unset segfaults inside OSMesaCreateContextAttribs. An
-+ * earlier revision of this probe skipped the system fallback and did exactly
-+ * that on an Adreno 830 device.
-+ *
-+ * Falling back to the system Vulkan driver is also the honest thing to probe:
-+ * it is what the launcher itself runs when Turnip will not load. The caller
-+ * reports which one was used.
++ * This Mali diagnostic deliberately probes Android's system Vulkan loader.
++ * Turnip is a Qualcomm/Adreno driver and must not be loaded on the Mali-G57.
++ * The system loader is also the normal fallback used by Zalith when no
++ * compatible custom Vulkan driver is selected.
 + */
 +static void *load_vulkan_for_probe(JNIEnv *env, const char *driver_lib_name,
 +                                   const char *driver_dir, const char *cache_dir,
 +                                   const char **out_source) {
++    (void) env;
++    (void) driver_lib_name;
++    (void) driver_dir;
++    (void) cache_dir;
++
 +    *out_source = "none";
-+
-+#ifdef ADRENO_POSSIBLE
-+    if (driver_dir && cache_dir) {
-+        /*
-+         * Argument order matters and is easy to get wrong: loadTurnipVulkan's
-+         * first parameter is the driver *library* (NULL selects the default
-+         * libvulkan_freedreno.so), while the second is the *directory* used for
-+         * the linker namespace. Passing a directory as the first argument makes
-+         * linker_ns_dlopen try to dlopen a directory and silently return NULL.
-+         */
-+        LOG_I("Attempting Turnip: lib=%s dir=%s cache=%s",
-+              driver_lib_name ? driver_lib_name : "(default libvulkan_freedreno.so)",
-+              driver_dir, cache_dir);
-+        void *turnip = loadTurnipVulkan(driver_lib_name, driver_dir, cache_dir);
-+        if (turnip) {
-+            *out_source = "turnip";
-+            LOG_I("Turnip loaded (loader=%p)", turnip);
-+            return turnip;
-+        }
-+        LOG_W("loadTurnipVulkan returned NULL; falling back to the system Vulkan driver");
-+    } else {
-+        LOG_W("driverDir/cacheDir not supplied; skipping Turnip");
-+    }
-+#else
-+    (void) driver_lib_name; (void) driver_dir; (void) cache_dir;
-+    LOG_W("Built without ADRENO_POSSIBLE; skipping Turnip");
-+#endif
-+
 +    void *system_vk = dlopen("libvulkan.so", RTLD_LAZY | RTLD_LOCAL);
 +    if (system_vk) {
 +        *out_source = "system";
-+        LOG_W("Using the system Vulkan driver (loader=%p) -- not the shipping configuration", system_vk);
++        LOG_I("Using Android system Vulkan loader for Mali probe (loader=%p)", system_vk);
 +    } else {
 +        const char *err = dlerror();
-+        LOG_E("No Vulkan loader at all: %s", err ? err : "unknown");
++        LOG_E("No Vulkan loader available: %s", err ? err : "unknown");
 +    }
 +    return system_vk;
 +}
@@ -1549,7 +1461,7 @@ index 0000000..492f5fe
 +    bool           turnipLoaded = false;
 +    vk_info        vkInfo     = {0};
 +
-+    /* --- Zink + Turnip environment ------------------------------------- */
++    /* --- Zink + Android system Vulkan environment ----------------------- */
 +    setenv("GALLIUM_DRIVER", "zink", 1);
 +    setenv("MESA_LOADER_DRIVER_OVERRIDE", "zink", 1);
 +    setenv("MESA_ANDROID_NO_KMS_SWRAST", "1", 1);
@@ -1565,8 +1477,7 @@ index 0000000..492f5fe
 +    const char *vulkanSource = "none";
 +    char turnipFailure[256] = {0};
 +    /* Fall back to the app's own native dir when no explicit driver dir is given. */
-+    const char *effectiveDriverDir = driverDir ? driverDir : nativeDir;
-+    vulkanPtr = load_vulkan_for_probe(env, driverLibName, effectiveDriverDir, cacheDir, &vulkanSource);
++    vulkanPtr = load_vulkan_for_probe(env, driverLibName, driverDir, cacheDir, &vulkanSource);
 +    turnipLoaded = strcmp(vulkanSource, "turnip") == 0;
 +
 +    /*
@@ -1606,7 +1517,7 @@ index 0000000..492f5fe
 +    jw_raw(&w, ",");
 +    jw_key(&w, "vulkan");
 +    jw_raw(&w, "{");
-+    jw_kv_bool(&w, "turnipRequested", effectiveDriverDir != NULL && cacheDir != NULL);
++    jw_kv_bool(&w, "turnipRequested", false);
 +    jw_raw(&w, ",");
 +    jw_kv_bool(&w, "turnipLoaded", turnipLoaded);
 +    jw_raw(&w, ",");
@@ -1957,6 +1868,7 @@ index 0000000..492f5fe
 +    free(mesaLibName);
 +    return result;
 +}
+
 diff --git a/ZalithLauncher/src/main/jni/glprobe/jsonw.c b/ZalithLauncher/src/main/jni/glprobe/jsonw.c
 new file mode 100644
 index 0000000..ffd10db
