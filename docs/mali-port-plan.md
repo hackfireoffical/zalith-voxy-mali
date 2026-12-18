@@ -1,8 +1,8 @@
 # Mali port investigation
 
-Status: **Phase 0 — capability discovery. No Mali support is implemented yet.**
+Status: **Phase 0 — capability discovery. No Mali or MobileGlues support is verified yet.**
 
-Target device: Redmi Note 12S, MediaTek Helio G96, Mali-G57 MC2, Android 15, Zalith Launcher 2, Kopper Zink.
+Target device: Redmi Note 12S, MediaTek Helio G96, Mali-G57 MC2, Android 15, Zalith Launcher 2. Renderer paths under investigation: Kopper Zink (system Vulkan) and MobileGlues.
 
 ## Important architecture correction
 
@@ -11,6 +11,14 @@ Voxy does not inherently require an Adreno GPU. Its hard gate is a set of deskto
 We should **not** try to make Turnip drive Mali. The first experiment should determine whether the existing Kopper Zink build can use the Mali device's Android system Vulkan driver. Zink translates OpenGL to Vulkan; it is not itself an Adreno-only renderer.
 
 The original Adreno path must remain intact. Mali support should be an additional path, not a replacement.
+
+## MobileGlues is a separate renderer target
+
+MobileGlues is not Zink and does not use Turnip. It implements desktop-style OpenGL calls over the device's OpenGL ES 3.x driver, translating desktop GLSL to GLES. Therefore it must be tested as an independent rendering backend; a successful Kopper Zink test does not prove MobileGlues works, and vice versa.
+
+The compatibility JAR is already renderer-agnostic: its current mixins address Voxy's Android native-library and storage assumptions, not a specific GPU or launcher. We should preserve that property. A Minecraft mod cannot install a system graphics driver or manufacture missing GPU features. If MobileGlues does not expose Voxy's required compute, indirect-draw, buffer, and shader functionality, the correct fix belongs in MobileGlues or its configuration—not a fake capability flag in this mod.
+
+MobileGlues support is a first-class test target, but it remains **unverified** until Voxy's actual GL feature checks and draw path pass on-device. Record the exact MobileGlues version, GLES driver, renderer string, GL/GLSL versions, extension set, shader compile results, and visible LOD output.
 
 ## Evidence currently available
 
@@ -30,7 +38,8 @@ A follow-up launcher patch now adds `vulkanFeatures.fillModeNonSolid` and `vulka
 2. Query the Vulkan core feature bits required by the Zink version in this repository, especially fillModeNonSolid and shaderClipDistance.
 3. Record whether Zalith can select the system Vulkan driver while keeping the existing Kopper Zink renderer.
 4. If Zink creates a context, capture the un-overridden OpenGL version, GLSL version, required extensions, shader compilation results and the Voxy draw-test result.
-5. Keep the existing Adreno/Turnip setup untouched; perform experiments in a separate Minecraft instance and save each run's logs.
+5. Keep the existing Adreno/Turnip setup untouched; perform experiments in separate Minecraft instances and save each run's logs.
+6. Repeat the same GL probe and Voxy tests with MobileGlues selected, without assuming that its emulated GL version implies every required feature is implemented.
 
 ### Decision gate
 
@@ -46,6 +55,7 @@ Only after Phase 0 proves the path is viable:
 - Add a Mali/system-Vulkan selection path without loading libvulkan_freedreno.so.
 - Make the diagnostic probe report the selected Vulkan source and physical-device feature bits.
 - Keep Adreno/Turnip as a separate supported configuration.
+- Keep the Fabric compatibility JAR independent of whether the renderer is Kopper Zink or MobileGlues; add renderer-specific mixins only if a reproducible Voxy-side incompatibility is found.
 - Add a device result to docs/devices.md only after an on-device test, including whether the test is offscreen or actually presents to the display.
 
 ## Acceptance criteria
@@ -59,7 +69,8 @@ Mali-G57 support is not considered working until all of these are true on the ta
 - A Minecraft world loads and Voxy LODs visibly render.
 - A separate presentation test confirms the display output is correct.
 - The original Adreno path remains buildable and unchanged.
+- MobileGlues independently passes the same feature, shader, draw, world-load, and presentation checks; otherwise it must be marked unsupported or partially supported with the exact missing capability.
 
 ## Current conclusion
 
-**Do not change GPU checks yet.** The next useful code change is a diagnostic Vulkan-feature report, not a whitelist edit or a Turnip rebuild.
+**Do not change GPU checks yet.** The next useful work is honest capability discovery on both renderer paths, not a whitelist edit or a Turnip rebuild. No capability may be spoofed to force Voxy past its checks.
