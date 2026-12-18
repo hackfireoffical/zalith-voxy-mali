@@ -1,4 +1,4 @@
-# GL Probe report schema (v3)
+# GL Probe report schema (v4)
 
 Output contract for the desktop-GL capability probe.
 
@@ -55,6 +55,7 @@ version is the driver's honest answer. When `versionOverrideApplied` is `true`,
 | `error` | string\|null | Human-readable failure cause; `null` when `probeStatus` is `ok`. |
 | `vulkan` | object | Which Vulkan driver Zink ran on, and why Turnip was rejected if it was. |
 | `vulkanDevice` | object | The physical device behind that driver. |
+| `vulkanFeatures` | object | Vulkan 1.0 core feature bits queried from that physical device. |
 | `versionOverrideApplied` | bool | See above. |
 | `context` | object | Which context the ladder actually produced. |
 | `strings` | object | `GL_VENDOR` / `GL_RENDERER` / `GL_VERSION` / `GL_SHADING_LANGUAGE_VERSION`. |
@@ -98,6 +99,18 @@ successfully and then enumerates no device; handing that to Mesa segfaults insid
 `OSMesaCreateContextAttribs`, which cannot be caught in-process. The probe therefore
 verifies a device **before** initialising Zink and stops with `no_vulkan_device` instead.
 See `devices.md`.
+
+### `vulkanFeatures`
+
+| Field | Type | Notes |
+|---|---|---|
+| `fillModeNonSolid` | bool | The selected physical device's `VkPhysicalDeviceFeatures.fillModeNonSolid` value. |
+| `shaderClipDistance` | bool | The selected physical device's `VkPhysicalDeviceFeatures.shaderClipDistance` value. |
+
+These are queried values, not enabled-device features and not promises that Zink or Voxy
+will use them. A false value means the Vulkan driver reports the feature unavailable.
+When `vulkanDevice.usable` is false, both values are emitted as false and should not be
+interpreted as a successful feature query.
 
 ### `context`
 
