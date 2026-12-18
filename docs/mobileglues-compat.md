@@ -46,3 +46,9 @@ The JAR cannot add missing GLES driver functionality, install a graphics driver,
 ## Acceptance rule
 
 MobileGlues is supported only after the complete Voxy feature and draw path passes on the target phone and LODs are visibly rendered in a real world. Until then, status is **unverified**, not supported or unsupported.
+
+## Existing upstream compatibility evidence
+
+The MobileGlues project's public mod-support data includes a report marking **Voxy 0.2.18 as incompatible** in one tested configuration (the report also notes that its Minecraft version was 26.2, so it is not an exact match for this project's 26.1.2 target). This is a real warning, not proof that every MobileGlues/device combination fails. It means we should reproduce the failure and identify the first failing Voxy operation before attempting a fix. See the [MobileGlues mod support matrix](https://github.com/MobileGL-Dev/MobileGlues-release/blob/main/ModSupportMatrix.md) and its [device report](https://github.com/MobileGL-Dev/MobileGlues-release/blob/main/DeviceReports/peridot-2.md).
+
+MobileGlues 2.0.1 also documents improvements to indirect multi-draw overhead and conditional clip/cull-distance support. Those are relevant capabilities, but do not by themselves establish that Voxy's full shader and draw pipeline is supported.
