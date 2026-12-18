@@ -1,36 +1,58 @@
 diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
 --- a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
 +++ b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
-@@ -672,2 +672,4 @@ typedef struct {
+@@ -58,7 +58,7 @@
+ 
+ #include "glprobe/jsonw.h"
+ 
++#define ZL_GLPROBE_SCHEMA_VERSION 4
+-#define ZL_GLPROBE_SCHEMA_VERSION 3
+ 
+ /*
+  * Everything also goes to logcat, not just to the Java log callback. When the
+@@ -670,6 +670,8 @@
+     uint32_t driverVersion;
+     uint32_t vendorID;
      uint32_t deviceID;
 +    VkBool32 fillModeNonSolid;
 +    VkBool32 shaderClipDistance;
      char     failure[256];
-@@ -692,7 +694,8 @@ static void query_vulkan_device(JNIEnv *env, void *handle, vk_info *info) {
+ } vk_info;
+ 
+@@ -690,9 +692,10 @@
+     PFN_vkCreateInstance           pCreate  = (PFN_vkCreateInstance)           dlsym(handle, "vkCreateInstance");
+     PFN_vkEnumeratePhysicalDevices pEnum    = (PFN_vkEnumeratePhysicalDevices) dlsym(handle, "vkEnumeratePhysicalDevices");
      PFN_vkGetPhysicalDeviceProperties pProp = (PFN_vkGetPhysicalDeviceProperties) dlsym(handle, "vkGetPhysicalDeviceProperties");
 +    PFN_vkGetPhysicalDeviceFeatures pFeatures = (PFN_vkGetPhysicalDeviceFeatures) dlsym(handle, "vkGetPhysicalDeviceFeatures");
      PFN_vkDestroyInstance          pDestroy = (PFN_vkDestroyInstance)          dlsym(handle, "vkDestroyInstance");
-
--    if (!pCreate || !pEnum || !pProp) {
+ 
 +    if (!pCreate || !pEnum || !pProp || !pFeatures) {
+-    if (!pCreate || !pEnum || !pProp) {
          snprintf(info->failure, sizeof(info->failure),
                   "Vulkan entry points missing from the loader");
-@@ -741,10 +744,14 @@ static void query_vulkan_device(JNIEnv *env, void *handle, vk_info *info) {
+         return;
+@@ -740,6 +743,8 @@
+ 
      VkPhysicalDeviceProperties props;
      pProp(devices[0], &props);
 +    VkPhysicalDeviceFeatures features;
 +    pFeatures(devices[0], &features);
-
+ 
      info->ok            = true;
      info->deviceCount   = count;
-@@ -749,6 +756,8 @@ static void query_vulkan_device(JNIEnv *env, void *handle, vk_info *info) {
+@@ -747,6 +752,8 @@
+     info->driverVersion = props.driverVersion;
      info->vendorID      = props.vendorID;
      info->deviceID      = props.deviceID;
 +    info->fillModeNonSolid = features.fillModeNonSolid;
 +    info->shaderClipDistance = features.shaderClipDistance;
      snprintf(info->deviceName, sizeof(info->deviceName), "%s", props.deviceName);
-@@ -788,1 +797,9 @@ static void write_vulkan_device_json(json_writer *w, const vk_info *info) {
- }
+ 
+     LOG_I("Vulkan device: %s (api %u.%u.%u, vendor 0x%04x, device 0x%04x, count %u)",
+@@ -785,7 +792,16 @@
+     jw_raw(w, ",");
+     jw_kv_str_or_null(w, "failure", info->ok ? NULL : info->failure);
+     jw_raw(w, "}");
 +
 +static void write_vulkan_features_json(json_writer *w, const vk_info *info) {
 +    jw_key(w, "vulkanFeatures");
@@ -39,8 +61,101 @@ diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src
 +    jw_raw(w, ",");
 +    jw_kv_bool(w, "shaderClipDistance", info->ok && info->shaderClipDistance);
 +    jw_raw(w, "}");
+ }
 +}
-@@ -966,1 +983,3 @@ Java_com_movtery_zalithlauncher_utils_device_GLProbe_nativeProbeGL(
+ 
+ /* --------------------------------------------------------------- JNI entry */
+ 
+@@ -964,6 +980,8 @@
+ 
+     jw_raw(&w, ",");
      write_vulkan_device_json(&w, &vkInfo);
 +    jw_raw(&w, ",");
 +    write_vulkan_features_json(&w, &vkInfo);
+ 
+     /*
+      * Without a loader address, Mesa's strtoul(getenv("VULKAN_PTR")) dereferences
+diff --git a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
+--- a/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
++++ b/ZalithLauncher/src/main/java/com/movtery/zalithlauncher/utils/device/GLProbe.kt
+@@ -52,7 +52,7 @@
+ const val DEFAULT_PROBE_MESA_LIB = "libOSMesa_8.so"
+ 
+ /** 本地探测器输出的 JSON 结构版本，与 gl_probe.c 的 ZL_GLPROBE_SCHEMA_VERSION 对应 */
++const val GL_PROBE_SCHEMA_VERSION = 4
+-const val GL_PROBE_SCHEMA_VERSION = 3
+ 
+ /**
+  * 桌面 OpenGL 探测报告
+@@ -67,6 +67,7 @@
+     @SerialName("error") val error: String? = null,
+     @SerialName("vulkan") val vulkan: Vulkan = Vulkan(),
+     @SerialName("vulkanDevice") val vulkanDevice: VulkanDevice = VulkanDevice(),
++    @SerialName("vulkanFeatures") val vulkanFeatures: VulkanFeatures = VulkanFeatures(),
+     @SerialName("versionOverrideApplied") val versionOverrideApplied: Boolean = false,
+     @SerialName("context") val context: Context = Context(),
+     @SerialName("strings") val strings: Strings = Strings(),
+@@ -114,6 +115,12 @@
+     )
+ 
+     @Keep @Serializable
++    data class VulkanFeatures(
++        @SerialName("fillModeNonSolid") val fillModeNonSolid: Boolean = false,
++        @SerialName("shaderClipDistance") val shaderClipDistance: Boolean = false,
++    )
++
++    @Keep @Serializable
+     data class Context(
+         @SerialName("requestedMajor") val requestedMajor: Int = 0,
+         @SerialName("requestedMinor") val requestedMinor: Int = 0,
+diff --git a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
+--- a/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
++++ b/ZalithLauncher/src/test/java/com/movtery/zalithlauncher/utils/device/GLProbeReportTest.kt
+@@ -35,9 +35,10 @@
+     /** 一台通过全部检查的 Adreno 设备（Zink + Turnip）的完整报告 */
+     private val passingReport = """
+     {
++      "schemaVersion": 4,
+-      "schemaVersion": 3,
+       "vulkan": {"turnipRequested": true, "turnipLoaded": true, "source": "turnip", "turnipFailure": null},
+       "vulkanDevice": {"usable": true, "deviceCount": 1, "name": "Turnip Adreno (TM) 750", "apiVersion": "1.3.274", "driverVersion": 1, "vendorID": 20803, "deviceID": 100729344, "failure": null},
++      "vulkanFeatures": {"fillModeNonSolid": true, "shaderClipDistance": false},
+       "versionOverrideApplied": false,
+       "probeStatus": "ok",
+       "error": null,
+@@ -113,6 +114,8 @@
+         assertEquals(6, report.versionParsed.minor)
+         assertEquals("Mesa", report.strings.vendor)
+         assertTrue(report.vulkan.turnipLoaded)
++        assertTrue(report.vulkanFeatures.fillModeNonSolid)
++        assertFalse(report.vulkanFeatures.shaderClipDistance)
+         assertTrue(report.isRepresentative)
+         assertTrue(report.missingRequiredExtensions.isEmpty())
+         assertEquals(134217728L, report.limits.maxShaderStorageBlockSize)
+@@ -143,7 +146,7 @@
+         val report = decodeGLProbeReport(
+             """
+             {
++              "schemaVersion": 4,
+-              "schemaVersion": 3,
+               "vulkan": {"turnipRequested": true, "turnipLoaded": false, "source": "system"},
+               "versionOverrideApplied": false,
+               "probeStatus": "no_context",
+@@ -181,7 +184,7 @@
+         val report = decodeGLProbeReport(
+             """
+             {
++              "schemaVersion": 4,
+-              "schemaVersion": 3,
+               "vulkan": {
+                 "turnipRequested": true, "turnipLoaded": true, "source": "turnip",
+                 "turnipFailure": "no Vulkan physical device (VkResult -3, count 0)"
+@@ -227,7 +230,7 @@
+         val report = decodeGLProbeReport(
+             """
+             {
++              "schemaVersion": 4,
+-              "schemaVersion": 3,
+               "probeStatus": "ok",
+               "shaders": {
+                 "vertex460DrawId": {
