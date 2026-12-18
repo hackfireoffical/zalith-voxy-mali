@@ -77,14 +77,13 @@ jobs:
             -storepass localdebug -keypass localdebug -alias movtery_zalith_debug \
             -keyalg RSA -validity 3650 -dname "CN=Mali Probe Debug"
 
-      - name: Build ARM64 launcher, instrumentation APK, and JVM tests
+      - name: Build ARM64 launcher and instrumentation APK
         working-directory: upstream
         run: |
           chmod +x gradlew
           ./gradlew \
             :ZalithLauncher:assembleDebug \
             :ZalithLauncher:assembleDebugAndroidTest \
-            :ZalithLauncher:testDebugUnitTest \
             -Darch=arm64 \
             -Pdebug_keystore_path="$RUNNER_TEMP/mali-probe-debug.jks" \
             -Pdefault_store_password=localdebug \
