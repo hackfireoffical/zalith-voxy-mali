@@ -76,13 +76,16 @@ version is the driver's honest answer. When `versionOverrideApplied` is `true`,
 | `source` | string | `turnip` \| `system` \| `none` — which driver the GL results below were actually measured on. |
 | `turnipFailure` | string\|null | Set when Turnip loaded but was rejected, e.g. `no Vulkan physical device (VkResult -3, count 0)`. |
 
-**`source` decides whether the report means anything for the shipping configuration.**
-`system` means the probe fell back to the platform's own Vulkan driver, which the launcher
-does not use for Zink — the capabilities are real, but they are not what the game will see.
-`GLProbeReport.isRepresentative` encodes this.
+**`source` must be interpreted together with the GPU identity.**
+On this Mali-focused branch, the probe deliberately loads Android's system Vulkan loader;
+that is the expected path when no compatible custom Vulkan driver is selected. For a Mali
+physical device, `system` is therefore representative of the launcher configuration.
+On Adreno, the expected custom path may be Turnip; a `system` fallback is diagnostic but
+not representative of a Turnip-configured launch. `GLProbeReport.isRepresentative` checks
+the source and physical-device name instead of assuming one driver path fits every GPU.
 
-Turnip is always rejected on non-Adreno hardware: `driver_helper.c` gates on
-`checkAdrenoGraphics()`. It is also unavailable in builds without `ADRENO_POSSIBLE`.
+Turnip is a Qualcomm/Adreno driver, not a Mali driver. This probe does not attempt to load
+Turnip on Mali.
 
 ### `vulkanDevice`
 
