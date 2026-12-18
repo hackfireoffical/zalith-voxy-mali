@@ -223,16 +223,19 @@ keytool -genkeypair -keystore /tmp/debug.jks -alias movtery_zalith_debug \
 The launcher's real debug keystore password is a secret in its repository, hence the throwaway.
 None is committed here.
 
-⚠️ **Build-base warning (2026-12-18):** the current upstream tree has the expected
-launcher module paths, including `ZalithLauncher/build.gradle.kts` and
-`ZalithLauncher/src/main/jni/Android.mk`. The probe source directory and Kotlin probe files are
-new files introduced by this patch, not existing upstream files. However, the patch's recorded
-base blob IDs for the two existing files (`build.gradle.kts` and `Android.mk`) do not match the
-current upstream `main` blobs. Git may still apply hunks by context, but this has **not** been
-verified with `git apply --check`; do not assume compatibility or start a CI APK build yet.
-Next: validate against a pinned upstream commit, resolve any context conflicts, then apply the
-Vulkan-features patch after the original probe patch. The probe schema, Kotlin model, and test
-fixtures must be updated together before treating the added JSON fields as usable.
+⚠️ **Build-base warning (2026-12-18):** source-history inspection found that the patch's
+`Android.mk` base blob (`4e4e356`) matches upstream commit
+[`3f6bb8c35b4ca9be447b06e36522c228a11f2783](https://github.com/ZalithLauncher/ZalithLauncher2/commit/3f6bb8c35b4ca9be447b06e36522c228a11f2783)
+from 2026-05-13. However, the patch's `build.gradle.kts` base blob (`99b3dd7`) does **not**
+match that commit's file blob (`2af5897`). The two existing-file hunks therefore appear to come
+from different source states, or one hunk was authored against another branch/revision. The
+current upstream `main` also has different blobs for both files. The added probe source files
+are new files introduced by the patch.
+
+This narrows the provenance but does not yet identify one clean base commit. Do not treat the
+patch as validated and do not build a diagnostic APK yet. Next we need to locate the exact
+`build.gradle.kts` blob/revision (or rebase that small keystore/runner change onto a pinned
+current commit), then validate the full patch with `git apply --check`.
 
 ⚠️ `patches/zalith-launcher-glprobe.diff` modifies GPL-3.0 code and is itself GPL-3.0-or-later,
 unlike the rest of this repository. Anything built from it inherits those terms.
