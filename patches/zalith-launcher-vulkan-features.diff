@@ -1,0 +1,64 @@
+diff --git a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
+--- a/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
++++ b/ZalithLauncher/src/main/jni/glprobe/gl_probe.c
+@@
+ typedef struct {
+     bool     ok;
+     uint32_t deviceCount;
+     char     deviceName[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
+     uint32_t apiVersion;
+     uint32_t driverVersion;
+     uint32_t vendorID;
+     uint32_t deviceID;
++    VkBool32 fillModeNonSolid;
++    VkBool32 shaderClipDistance;
+     char     failure[256];
+ } vk_info;
+@@
+     PFN_vkCreateInstance           pCreate  = (PFN_vkCreateInstance)           dlsym(handle, "vkCreateInstance");
+     PFN_vkEnumeratePhysicalDevices pEnum    = (PFN_vkEnumeratePhysicalDevices) dlsym(handle, "vkEnumeratePhysicalDevices");
+     PFN_vkGetPhysicalDeviceProperties pProp = (PFN_vkGetPhysicalDeviceProperties) dlsym(handle, "vkGetPhysicalDeviceProperties");
++    PFN_vkGetPhysicalDeviceFeatures pFeatures = (PFN_vkGetPhysicalDeviceFeatures) dlsym(handle, "vkGetPhysicalDeviceFeatures");
+     PFN_vkDestroyInstance          pDestroy = (PFN_vkDestroyInstance)          dlsym(handle, "vkDestroyInstance");
+
+-    if (!pCreate || !pEnum || !pProp) {
++    if (!pCreate || !pEnum || !pProp || !pFeatures) {
+         snprintf(info->failure, sizeof(info->failure),
+                  "Vulkan entry points missing from the loader");
+         return;
+@@
+     VkPhysicalDeviceProperties props;
+     pProp(devices[0], &props);
++    VkPhysicalDeviceFeatures features;
++    pFeatures(devices[0], &features);
+
+     info->ok            = true;
+     info->deviceCount   = count;
+@@
+     info->vendorID      = props.vendorID;
+     info->deviceID      = props.deviceID;
++    info->fillModeNonSolid = features.fillModeNonSolid;
++    info->shaderClipDistance = features.shaderClipDistance;
+     snprintf(info->deviceName, sizeof(info->deviceName), "%s", props.deviceName);
+@@
+ static void write_vulkan_device_json(json_writer *w, const vk_info *info) {
+@@
+     jw_raw(w, "}");
+ }
++
++static void write_vulkan_features_json(json_writer *w, const vk_info *info) {
++    jw_key(w, "vulkanFeatures");
++    jw_raw(w, "{");
++    jw_kv_bool(w, "fillModeNonSolid", info->ok && info->fillModeNonSolid);
++    jw_raw(w, ",");
++    jw_kv_bool(w, "shaderClipDistance", info->ok && info->shaderClipDistance);
++    jw_raw(w, "}");
++}
+@@
+     write_vulkan_device_json(&w, &vkInfo);
++    jw_raw(&w, ",");
++    write_vulkan_features_json(&w, &vkInfo);
+
+     /*
+      * Without a loader address, Mesa's strtoul(getenv("VULKAN_PTR")) dereferences
+      * NULL and takes the process down. Stop here instead.
